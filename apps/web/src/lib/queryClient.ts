@@ -1,0 +1,21 @@
+import { QueryClient } from "@tanstack/react-query";
+import { ApiError } from "./errors";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Let requests fail fast instead of pausing: the UI shows cached data and the outbox covers writes.
+      networkMode: "always",
+      staleTime: 30_000,
+      retry: (count, err) => count < 2 && !(err instanceof ApiError && err.status >= 400 && err.status < 500),
+    },
+  },
+});
+
+/** Query keys. Every user-scoped key starts with the user id so data never leaks between users. */
+export const keys = {
+  catalog: (userId: string) => ["catalog", userId] as const,
+  catalogCache: (userId: string) => ["catalogCache", userId] as const,
+  todayAll: (userId: string) => ["today", userId] as const,
+  today: (userId: string, date: string) => ["today", userId, date] as const,
+};
