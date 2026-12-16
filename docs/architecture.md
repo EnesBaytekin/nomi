@@ -29,7 +29,7 @@ sessions(id PK, user_id FK, gen INT, gen_confirmed_at, expires_at,
   revoked_at, created_at, last_seen_at, user_agent)           INDEX(user_id)
 
 categories(user_id FK, id, name, color, sort_order,
-  kind CHECK(kind IN ('spending','investment')),
+  kind CHECK(kind IN ('spending','investment','income')),
   PK(user_id,id), UNIQUE(user_id,name))
 
 expense_types(user_id, id, category_id, name, icon, sort_order, archived_at,
@@ -38,6 +38,7 @@ expense_types(user_id, id, category_id, name, icon, sort_order, archived_at,
 
 expenses(user_id, id /*client UUID*/, type_id,
   amount_minor INTEGER CHECK(amount_minor > 0),
+  direction TEXT NOT NULL DEFAULT 'expense' CHECK(direction IN ('expense','income')),
   occurred_at INTEGER /*UTC ms*/, local_date TEXT /*YYYY-MM-DD*/,
   note, created_at, updated_at,
   PK(user_id,id), FK(user_id,type_id) -> expense_types ON DELETE RESTRICT)
@@ -48,6 +49,8 @@ expenses(user_id, id /*client UUID*/, type_id,
 monthly_incomes(user_id FK, month /*YYYY-MM*/, amount_minor, PK(user_id,month))
 ```
 
+- `expenses` holds both kinds of entry: `amount_minor` is always positive and `direction` says whether it is an expense or an income. Table and route names stay `expenses`.
+- Natural sign: for `spending` and `investment` categories net = sum(expense) - sum(income), which can be negative for a day, month or category (a refund). For `income` categories net = sum(income) - sum(expense). A refund is an income entry on a spending type: it reduces that type and category on the day the refund happened.
 - Money is integer kuruş, never floats. Display with `Intl.NumberFormat('tr-TR')`.
 - The server derives `local_date` from `occurred_at` and the user's timezone on write. Weeks start Monday.
 - Expenses store the type only. Category totals are always computed through types, so moving a type regroups its history.
@@ -64,8 +67,9 @@ Seed per user:
 | Dijital | spending | Yapay zeka, Sunucu, Telefon |
 | Kişisel ve Sosyal | spending | Kişisel, Eğlence, Hediye |
 | Yatırım | investment | Altın, Borsa |
+| Gelir | income | Ek gelir |
 
-Investment is reported separately and excluded from spending totals.
+Investment is reported separately and excluded from spending totals. Income categories are excluded from both.
 
 ## Auth
 
@@ -87,11 +91,11 @@ Investment is reported separately and excluded from spending totals.
 
 ## Entry and offline
 
-- `/` is the entry screen: amount, in-app keypad with comma, all active types as a 4-column tile grid, `Harcama ekle`. Flow: amount, tap type, tap button.
+- `/` is the entry screen: amount, in-app keypad with comma, all active types as a 4-column tile grid, `Harcama ekle` (a `Gider`/`Gelir` choice sets the entry's direction). Flow: amount, tap type, tap button.
 - Fixed user-defined type order, nothing preselected, no search or dropdown. Time defaults to now (`Şimdi` chip); note optional and collapsed.
 - After saving: clear the form, show a `Geri al` toast and today's total.
 - Fits 360x640 without scrolling. Desktop: centred panel, digit keys and Enter work.
-- Outbox: write to IndexedDB first, then send. Flush on open, on `online`, after refresh. Same UUID and payload returns the existing row; a different payload returns 409.
+- Outbox: write to IndexedDB first, then send. Flush on open, on `online`, after refresh. Same UUID and payload returns the existing row; a different payload returns 409. The payload includes `direction`; a missing `direction` means `expense`, so outbox items stored before this release replay unchanged.
 - Undo removes an unsent item; if a send was attempted, queue a DELETE after the create.
 - Outbox items are tagged by user, survive session expiry, and logout warns if any are unsent.
 - Entry renders from cached types before refresh completes. The service worker caches the app shell only, never API responses.
@@ -106,23 +110,30 @@ GET    /api/auth/sessions          DELETE /api/auth/sessions/:id
 GET    /api/me                     PATCH  /api/me
 GET|POST /api/categories           PATCH|DELETE /api/categories/:id
 GET|POST /api/types                PATCH|DELETE /api/types/:id
-GET    /api/expenses?from&to&typeIds&categoryIds&cursor
+GET    /api/expenses?from&to&direction=expense|income&typeIds&categoryIds&cursor
 POST   /api/expenses               PATCH|DELETE /api/expenses/:id
 GET    /api/incomes                PUT    /api/incomes/:month
-GET    /api/stats/series?from&to&bucket=day|week|month&groupBy=none|type|category&ids
+GET    /api/stats/series?from&to&bucket=day|week|month&groupBy=none|type|category&ids&scope=spending|investment|income|all
 GET    /api/stats/compare?month&groupBy=type|category
 GET    /api/stats/salary?month
+GET    /api/stats/bounds
 ```
 
+- `POST /api/expenses` takes `direction` (default `expense`); `PATCH` takes an optional `direction` with no default, so a note-only edit never changes an income entry. `direction` is part of idempotency payload equality.
+- Statistics aggregates are signed safe integers (natural sign above). `scope` is `spending` (default), `investment`, `income`, or `all` (= spending + investment, unchanged meaning). Series restricted by `ids` use each item's natural sign and ignore `scope`.
 - `series` fills empty buckets with zero.
-- `compare` for the current month uses days 1..N against days 1..N of last month (clamped to month length) and the average of the previous 3 months over the same days; a finished month is compared as a full month against full previous months. The average only covers months not earlier than the month of the user's first expense (`averageMonths`, 0-3). Return amounts and percentages; mark "new" when the earlier value is zero.
+- `compare` for the current month uses days 1..N against days 1..N of last month (clamped to month length) and the average of the previous 3 months over the same days; a finished month is compared as a full month against full previous months. The average only covers months not earlier than the month of the user's first expense entry with direction `expense` (`averageMonths`, 0-3). Compare covers spending categories only. Return amounts and percentages; `percent` is null when the base is 0 or negative; "new" (`isNew`) only when the base is exactly 0 and the current value is above 0.
+- `salary` returns spending, investment and income categories with a non-zero net (negatives included; totals are summed before zero rows are dropped), `extraIncomeMinor` (net of income categories) and `remainderMinor = salary + extraIncome - spending - investment`. The remainder is null only when the salary is missing and `extraIncomeMinor` is 0 (otherwise a missing salary counts as 0); `overspentMinor = max(0, -remainder)`. Changing a category between spending and investment leaves the remainder unchanged.
+- `bounds` returns `{ firstDate }`, the local date of the user's first entry of any direction, or null.
 
-## Statistics tabs
+## Navigation and statistics tabs
+
+Bottom navigation: Giriş, Geçmiş, İstatistik, Ayarlar.
 
 1. Özet: today, this week, this month, change from last month, daily bars, top areas.
 2. Karşılaştır: up to 5 types or categories, day/week/month, ranked increases and decreases.
-3. Maaşım nereye gitti: salary split into spending by category, investment and remainder. Handles overspending and missing salary.
-4. Harcamalar: expenses with date and time, grouped by day with daily totals, filterable and editable.
+3. Maaşım nereye gitti: salary plus extra income split into spending by category, investment and remainder. Handles overspending, missing salary and negative (refund) categories.
+4. Geçmiş (its own screen at `/gecmis`, replacing the former Harcamalar tab): entries of both directions with date and time, grouped by day, filterable and editable. Expenses show `−₺…`, income `+₺…` (green; the sign never relies on colour alone); income on a spending type is labelled `iade`. Old `/istatistik?sekme=harcamalar&...` URLs redirect to it keeping their filters.
 
 ## Deployment and releases
 
@@ -133,6 +144,14 @@ GET    /api/stats/salary?month
 - Pushing a `v*` tag runs GitHub Actions: lint, typecheck, test, build the image, `docker save | gzip`, smoke-test, then publish a GitHub Release.
 - Release assets: `docker-compose.yml`, `env.example`, the image `.tar.gz`, and SHA-256 checksums. The compose file references the loaded local image by the release version and never pulls or builds.
 - End-user install: download the assets, `docker load`, copy `env.example` to `.env`, `docker compose up -d`, create a user with the CLI. No source checkout needed.
+
+## Migrations and rollback
+
+- Migrations are SQL files applied by `runMigrations`, shared by the server and the CLI. A migration is pending when the newest `__drizzle_migrations.created_at` is older than the newest journal `when` (a new journal entry must have a larger `when` than the previous one). A missing table means a fresh database.
+- Before applying anything to an existing database, an encrypted `pre-migrate-<tag>-<stamp>.db` snapshot is written to the backup directory, even when `BACKUP_ENABLED=false`. If the snapshot fails, startup aborts before the database is touched. The newest 3 of these are kept; `backup list` shows them and `restore` accepts them. A fresh database takes no snapshot.
+- Foreign keys are switched off outside any transaction (read back to confirm) while `migrate()` runs, then always switched on and verified again, because drizzle wraps all files in one transaction and a `PRAGMA` inside the SQL would be a no-op. The rebuild of `categories` (`DROP TABLE` would otherwise fail under `ON DELETE RESTRICT`) therefore works. `expenses` is never rebuilt: `ALTER TABLE ADD COLUMN`.
+- Migration `0001_income_entries`: `categories` rebuilt via `__new_categories` to allow kind `income`; `expenses.direction` added (existing rows become `expense`); every user gets a `Gelir` category with an `Ek gelir` type (UUIDs from `randomblob`; a numeric suffix such as `Gelir (2)` on a name collision, archived types included; the user's own rows are never converted); a guard table filled from `pragma_foreign_key_check` with `CHECK(n = 0)` makes any foreign key violation roll the whole migration back.
+- Rollback means restoring the pre-migrate snapshot: stop the app, run the `restore` command with the `pre-migrate-*` file, and start the previous version.
 
 ## Backups
 
