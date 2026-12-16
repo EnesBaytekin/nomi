@@ -1,0 +1,25 @@
+{
+  "name": "nomi",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "workspaces": ["packages/shared", "apps/server", "apps/web"],
+  "scripts": {
+    "secrets": "node scripts/dev-secrets.mjs",
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build -w @nomi/shared && npm run build -w @nomi/server && npm run build -w @nomi/web",
+    "test": "npm run build -w @nomi/shared && vitest run",
+    "lint": "eslint .",
+    "typecheck": "npm run build -w @nomi/shared && npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.19.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}
