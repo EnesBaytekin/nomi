@@ -125,6 +125,13 @@ export async function claimNext(userId: string): Promise<OutboxItem | null> {
   });
 }
 
+/**
+ * This claim never sent a request (wrong account): undo the claim. An earlier attempt may still have reached
+ * the server, so `attempted` only goes back to false when this was the first one.
+ */
+export const releaseItem = (seq: number) =>
+  patchItem(seq, (i) => ({ ...i, attempted: i.attempts > 1, attempts: Math.max(0, i.attempts - 1) }));
+
 export async function completeItem(seq: number): Promise<void> {
   await inTx([STORE_OUTBOX], "readwrite", (tx) => req(tx.objectStore(STORE_OUTBOX).delete(seq)));
   notify();

@@ -1,13 +1,37 @@
+import type { User } from "@nomi/shared";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import type { User } from "@nomi/shared";
+import { AccountSection } from "../features/settings/AccountSection";
+import { CategoriesSection } from "../features/settings/CategoriesSection";
+import { InstallSection } from "../features/settings/InstallSection";
+import { TypesSection } from "../features/settings/TypesSection";
 import { auth } from "../lib/auth";
+import { useFullCatalog } from "../lib/catalogAdmin";
+import { errorMessage } from "../lib/errors";
 import { countUnsent } from "../lib/outbox";
 import { queryClient } from "../lib/queryClient";
-import { Button, Card, Dialog, Notice, Page } from "../ui";
+import { Button, Dialog, Notice, Page, Segmented, Spinner } from "../ui";
 
-/** Placeholder with logout. Logout warns when this user still has unsent items. */
-export default function Settings({ user }: { user: User }) {
+type Tab = "types" | "categories" | "account";
+
+function Catalog({ user, tab }: { user: User; tab: "types" | "categories" }) {
+  const q = useFullCatalog(user.id);
+  if (q.isPending) return <Spinner label="Yükleniyor" />;
+  if (q.isError)
+    return (
+      <>
+        <Notice tone="error">{errorMessage(q.error)}</Notice>
+        <Button onClick={() => void q.refetch()}>Yeniden dene</Button>
+      </>
+    );
+  return tab === "types" ? (
+    <TypesSection userId={user.id} catalog={q.data} />
+  ) : (
+    <CategoriesSection userId={user.id} catalog={q.data} />
+  );
+}
+
+function Logout({ user }: { user: User }) {
   const navigate = useNavigate();
   const [unsent, setUnsent] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,11 +50,7 @@ export default function Settings({ user }: { user: User }) {
   }
 
   return (
-    <Page title="Ayarlar">
-      <Card>
-        <p className="text-sm text-muted">Giriş yapan</p>
-        <p className="text-lg font-semibold">{user.username}</p>
-      </Card>
+    <>
       <Button variant="danger" onClick={() => void askLogout()} disabled={busy}>
         Çıkış yap
       </Button>
@@ -44,6 +64,33 @@ export default function Settings({ user }: { user: User }) {
         </Button>
         <Button onClick={() => setUnsent(null)}>Vazgeç</Button>
       </Dialog>
+    </>
+  );
+}
+
+export default function Settings({ user }: { user: User }) {
+  const [tab, setTab] = useState<Tab>("types");
+  return (
+    <Page title="Ayarlar">
+      <Segmented
+        label="Ayar bölümü"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "types", label: "Türler" },
+          { value: "categories", label: "Kategoriler" },
+          { value: "account", label: "Hesap" },
+        ]}
+      />
+      {tab === "account" ? (
+        <>
+          <AccountSection user={user} />
+          <InstallSection />
+          <Logout user={user} />
+        </>
+      ) : (
+        <Catalog user={user} tab={tab} />
+      )}
     </Page>
   );
 }

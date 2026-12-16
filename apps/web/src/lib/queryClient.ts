@@ -15,6 +15,9 @@ export const queryClient = new QueryClient({
 /** Query keys. Every user-scoped key starts with the user id so data never leaks between users. */
 export const keys = {
   catalog: (userId: string) => ["catalog", userId] as const,
+  /** Settings view: all types including archived ones. */
+  fullCatalog: (userId: string) => ["fullCatalog", userId] as const,
+  sessions: (userId: string) => ["sessions", userId] as const,
   catalogCache: (userId: string) => ["catalogCache", userId] as const,
   todayAll: (userId: string) => ["today", userId] as const,
   today: (userId: string, date: string) => ["today", userId, date] as const,

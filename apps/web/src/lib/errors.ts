@@ -19,6 +19,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A request was bound to one user (`expectUserId`) but the signed-in account is now another one
+ * (another tab logged in as someone else). Nothing was sent.
+ */
+export class WrongUserError extends Error {
+  constructor() {
+    super("Başka bir hesaba geçildi; istek gönderilmedi.");
+    this.name = "WrongUserError";
+  }
+}
+
 export const NETWORK_MESSAGE = "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edin.";
 
 /** Turkish, user-visible text for any thrown value. */
