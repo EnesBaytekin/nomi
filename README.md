@@ -105,7 +105,8 @@ Geri dönmek gerekirse eski `docker-compose.yml` ile `docker compose up -d` yete
 
 ```
 npm ci
-npm run dev          # shared (watch), API (3000) ve web (5173) birlikte; gizli anahtarlar ./.secrets içinde üretilir
+npm run cli -- user create <kullanıcıadı>   # yerel veritabanında (./data) kullanıcı oluşturur
+npm run dev          # shared (watch), API (3000) ve web (http://localhost:5173) birlikte; gizli anahtarlar ./.secrets içinde üretilir
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 

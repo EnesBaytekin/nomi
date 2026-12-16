@@ -7,6 +7,7 @@
   "scripts": {
     "secrets": "node scripts/dev-secrets.mjs",
     "dev": "node scripts/dev.mjs",
+    "cli": "node scripts/dev-cli.mjs",
     "build": "npm run build -w @nomi/shared && npm run build -w @nomi/server && npm run build -w @nomi/web",
     "test": "npm run build -w @nomi/shared && vitest run",
     "lint": "eslint .",
