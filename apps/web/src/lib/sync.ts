@@ -31,7 +31,11 @@ export function createSync(deps: SyncDeps) {
         old ? old.filter((e) => !gone.has(e.id)) : old,
       );
     }
-    if (r.sent > 0) void deps.queryClient.invalidateQueries({ queryKey: keys.todayAll(userId) });
+    if (r.sent > 0) {
+      void deps.queryClient.invalidateQueries({ queryKey: keys.todayAll(userId) });
+      void deps.queryClient.invalidateQueries({ queryKey: keys.stats(userId) });
+      void deps.queryClient.invalidateQueries({ queryKey: keys.expenses(userId) });
+    }
   }
 
   function addToToday(userId: string, e: Expense) {

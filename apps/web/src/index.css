@@ -13,6 +13,13 @@
   --danger: #b42318;
   --warn: #92400e;
   --warn-bg: #fef3c7;
+  /* Chart categorical slots (validated with the dataviz palette checker, light surface). */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --good: #1a7f37;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -28,6 +35,12 @@
     --danger: #ff8a80;
     --warn: #fcd34d;
     --warn-bg: #3b2f0b;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --good: #4ade80;
   }
 }
 
@@ -43,6 +56,7 @@
   --color-danger: var(--danger);
   --color-warn: var(--warn);
   --color-warn-bg: var(--warn-bg);
+  --color-good: var(--good);
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 

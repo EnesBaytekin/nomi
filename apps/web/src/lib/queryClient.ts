@@ -18,4 +18,10 @@ export const keys = {
   catalogCache: (userId: string) => ["catalogCache", userId] as const,
   todayAll: (userId: string) => ["today", userId] as const,
   today: (userId: string, date: string) => ["today", userId, date] as const,
+  /** Statistics (series, compare, salary). Invalidate this prefix after any expense or salary change. */
+  stats: (userId: string) => ["stats", userId] as const,
+  /** Paged expense lists of the statistics screen. */
+  expenses: (userId: string) => ["expenses", userId] as const,
+  /** Types (archived included) and categories; under the "catalog" prefix so catalog invalidation refreshes it. */
+  catalogFull: (userId: string) => ["catalog", userId, "full"] as const,
 };
