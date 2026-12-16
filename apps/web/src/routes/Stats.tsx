@@ -1,10 +1,9 @@
-import { Notice, Page } from "../ui";
+import { useAuthState } from "../lib/hooks";
+import { StatsPage } from "../features/stats/StatsPage";
 
-/** Placeholder. Recharts is imported only from the statistics package, which keeps it in this lazy chunk. */
+/** Statistics route. Recharts is only imported below this lazy chunk, so it stays out of the main bundle. */
 export default function Stats() {
-  return (
-    <Page title="İstatistik">
-      <Notice>İstatistikler yakında burada olacak.</Notice>
-    </Page>
-  );
+  const { user } = useAuthState();
+  if (!user) return null;
+  return <StatsPage key={user.id} user={user} />;
 }
