@@ -12,12 +12,12 @@ Gereksinim: Docker Engine ve Docker Compose v2. Kaynak kodu veya `git` gerekmez.
 2. GitHub'daki **Releases** sayfasından şu dosyaları bu klasöre indirin:
    - `docker-compose.yml`
    - `env.example`
-   - `nomi-image-<sürüm>-linux-amd64.tar.gz`
-   - (isteğe bağlı) `SHA256SUMS`; kontrol için: `sha256sum -c SHA256SUMS`
+   - İşlemcinize uyan imaj (`uname -m` ile bakın): `x86_64` için `nomi-image-<sürüm>-linux-amd64.tar.gz`, `aarch64` (ARM) için `nomi-image-<sürüm>-linux-arm64.tar.gz`. Yalnızca birini indirin.
+   - (isteğe bağlı) `SHA256SUMS`; kontrol için: `sha256sum -c --ignore-missing SHA256SUMS`
 
    `env.example` adı bilerek noktasızdır: GitHub, noktayla başlayan dosya adlarını değiştirir.
 3. İmajı yükleyin (internetten çekmez, yalnızca bu arşivi kullanır):
-   `gunzip -c nomi-image-*-linux-amd64.tar.gz | docker load`
+   `gunzip -c nomi-image-*.tar.gz | docker load`
 4. Ayar dosyasını oluşturun: `cp env.example .env`, sonra `.env` dosyasını düzenleyin:
    - `PUBLIC_ORIGIN`: genellikle **gerekmez**, yorum satırı kalabilir. nomi hangi adresle açılırsa açılsın (localhost, yerel ağ IP'si, Tailscale IP'si, tünel alan adı) doğru kullanıcı adı ve parola ile giriş yapılır. Yalnızca bir vekil sunucu `Host` başlığını değiştiriyorsa ve giriş "adres reddedildi" diyorsa, kullanıcıların açtığı adresi (örn. `https://nomi.alanadiniz.com`, sonunda `/` olmasın) buraya yazın.
    - `NOMI_PORT`: bu makinedeki port (varsayılan 3000).
@@ -97,7 +97,7 @@ Doğru anahtar olmadan geri yükleme reddedilir.
 
 1. Yedek alın: `docker compose exec app nomi backup`
 2. Yeni sürümün `docker-compose.yml`, `env.example` ve imaj arşivini indirin; `env.example` içinde yeni ayar var mı karşılaştırın (`.env`'e dokunulmaz).
-3. `gunzip -c nomi-image-<yeni>-linux-amd64.tar.gz | docker load`
+3. `gunzip -c nomi-image-<yeni>-linux-<amd64|arm64>.tar.gz | docker load`
 4. `docker compose up -d` (yeni imaj etiketiyle konteyner yeniden oluşturulur; veri volume'larda kalır).
 5. Eski imajı silmek için: `docker rmi nomi:<eski-sürüm>`
 
@@ -125,4 +125,4 @@ Sunucu üretim düzeninde yerel olarak çalıştırmak için: `npm run build`, a
 3. `Release` iş akışı sırasıyla: doğrulama, imaj derleme, `docker save | gzip`, **arşivden yüklenen imaj ve gerçek release compose dosyasıyla smoke test** (sağlık yanıtı, yeniden başlatmada veri, anahtar yokken başlamama), sonra GitHub Release'i yayımlar. Ekler: `docker-compose.yml`, `env.example`, imaj `.tar.gz`, `SHA256SUMS`.
 4. Hata olursa Release oluşmaz; düzeltip yeni etiket atın. Hatalı etiketi silmek için: `git push origin :refs/tags/v1.2.3`.
 
-Şu an yalnızca `linux/amd64` üretilir. arm64 eklemek için `.github/workflows/release.yml` içindeki `image` işinin matrisindeki yorum satırlarını açın (yerel arm64 runner kullanır).
+`linux/amd64` ve `linux/arm64` imajları ayrı ayrı, kendi mimarilerindeki runner üzerinde üretilir ve test edilir.
