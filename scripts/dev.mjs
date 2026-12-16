@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { devEnv } from "./dev-env.mjs";
 import { ensureDevSecrets } from "./dev-secrets.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -12,13 +13,7 @@ if (created.length) console.log(`[dev] generated secrets: ${created.join(", ")}`
 const build = spawnSync("npm", ["run", "build", "-w", "@nomi/shared"], { cwd: root, stdio: "inherit" });
 if (build.status !== 0) process.exit(build.status ?? 1);
 
-const env = {
-  ...process.env,
-  NODE_ENV: "development",
-  DATA_DIR: path.join(root, "data"),
-  SECRETS_DIR: secrets,
-  PUBLIC_ORIGIN: "http://localhost:5173",
-};
+const env = devEnv(root, secrets);
 
 const children = [
   spawn("npm", ["run", "dev", "-w", "@nomi/shared"], { cwd: root, env, stdio: "inherit" }),

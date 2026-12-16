@@ -126,12 +126,12 @@ GET    /api/stats/salary?month
 ## Deployment and releases
 
 - Development machine is for testing only. Production is another machine behind a Cloudflare Tunnel.
-- Configuration via `.env`: host port, bind address (default `127.0.0.1`), public origin (used for the exact `Origin` check), trusted proxy setting. `.env.example` documents all of them.
+- Configuration via `.env`: host port, bind address (default `127.0.0.1`), public origin (used for the exact `Origin` check), trusted proxy setting. `deploy/env.example` documents all of them (the root `.env.example` is for development).
 - Client IP for rate limiting comes from proxy headers only when the trusted proxy setting allows it; otherwise the socket address is used.
 - Data and secrets are separate mounts. On first start, with no database present, the app generates missing secrets. If a database exists but its key is missing, it refuses to start and never generates a replacement.
 - Pushing a `v*` tag runs GitHub Actions: lint, typecheck, test, build the image, `docker save | gzip`, smoke-test, then publish a GitHub Release.
-- Release assets: `docker-compose.yml`, `.env.example`, the image `.tar.gz`, and SHA-256 checksums. The compose file references the loaded local image by the release version and never pulls or builds.
-- End-user install: download the assets, `docker load`, copy `.env.example` to `.env`, `docker compose up -d`, create a user with the CLI. No source checkout needed.
+- Release assets: `docker-compose.yml`, `env.example`, the image `.tar.gz`, and SHA-256 checksums. The compose file references the loaded local image by the release version and never pulls or builds.
+- End-user install: download the assets, `docker load`, copy `env.example` to `.env`, `docker compose up -d`, create a user with the CLI. No source checkout needed.
 
 ## Backups
 
