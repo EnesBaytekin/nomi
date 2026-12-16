@@ -114,7 +114,7 @@ GET    /api/stats/salary?month
 ```
 
 - `series` fills empty buckets with zero.
-- `compare` for the current month uses days 1..N against days 1..N of last month (clamped to month length) and the average of the previous 3 months over the same days. Return amounts and percentages; mark "new" when the earlier value is zero.
+- `compare` for the current month uses days 1..N against days 1..N of last month (clamped to month length) and the average of the previous 3 months over the same days; a finished month is compared as a full month against full previous months. The average only covers months not earlier than the month of the user's first expense (`averageMonths`, 0-3). Return amounts and percentages; mark "new" when the earlier value is zero.
 
 ## Statistics tabs
 
