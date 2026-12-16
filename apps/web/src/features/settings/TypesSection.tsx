@@ -1,10 +1,16 @@
-import type { Category, ExpenseType } from "@nomi/shared";
+import type { Category, CategoryKind, ExpenseType } from "@nomi/shared";
 import { useState, type FormEvent } from "react";
 import { catalogApi, type FullCatalog } from "../../lib/catalogAdmin";
 import { errorMessage } from "../../lib/errors";
 import { findNameClash } from "../../lib/names";
 import { Button, Dialog, Notice, TextField } from "../../ui";
 import { DialogActions, IconButton, MoveButtons, SecondaryRow, SectionCard, moved } from "./common";
+
+const MOVE_KIND_NOTE: Record<CategoryKind, string> = {
+  spending: "Yeni kategori harcamadır: bu kayıtlar harcama toplamlarına girer.",
+  investment: "Yeni kategori yatırımdır: bu kayıtlar harcama toplamlarından çıkar.",
+  income: "Yeni kategori gelirdir: bu kayıtlar harcama toplamlarından çıkar, gelir olarak sayılır.",
+};
 
 const EMOJI = [
   "🍽️", "🍔", "🍕", "☕", "🛒", "🍫", "🚌", "🚕", "⛽", "✈️", "🏨", "🏠",
@@ -50,13 +56,13 @@ export function TypesSection({ userId, catalog }: { userId: string; catalog: Ful
     run(async () => {
       const next = active.reduce((m, x) => Math.max(m, x.sortOrder), -1) + 1;
       await catalogApi.updateType(userId, t.id, { archived: false, sortOrder: next });
-      setNotice({ tone: "info", text: `“${t.name}” geri yüklendi; harcama ekranının sonunda görünür.` });
+      setNotice({ tone: "info", text: `“${t.name}” geri yüklendi; giriş ekranının sonunda görünür.` });
     });
 
   return (
     <SectionCard
-      title="Harcama türleri"
-      hint="Sıra, harcama ekranındaki sırayla aynıdır. Okları kullanarak değiştirin."
+      title="Türler"
+      hint="Sıra, giriş ekranındaki sırayla aynıdır. Okları kullanarak değiştirin."
     >
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {catalog.categories.length === 0 ? (
@@ -190,10 +196,10 @@ function TypeForm({
     void run(async () => {
       if (type) {
         await catalogApi.updateType(userId, type.id, { name: trimmedName, icon: icon.trim(), categoryId });
-        return moving ? `“${trimmedName}” ${target?.name ?? ""} kategorisine taşındı; geçmiş harcamalar da onunla taşındı.` : "Kaydedildi.";
+        return moving ? `“${trimmedName}” ${target?.name ?? ""} kategorisine taşındı; geçmiş kayıtlar da onunla taşındı.` : "Kaydedildi.";
       }
       await catalogApi.createType(userId, { name: trimmedName, icon: icon.trim(), categoryId });
-      return `“${trimmedName}” eklendi; harcama ekranının sonunda görünür.`;
+      return `“${trimmedName}” eklendi; giriş ekranının sonunda görünür.`;
     });
   }
 
@@ -201,8 +207,8 @@ function TypeForm({
     return (
       <div className="flex flex-col gap-3">
         <Notice tone="warn">
-          “{type.name}” silinsin mi? Bu türde hiç harcama yoksa kalıcı olarak silinir. Harcama varsa geçmişin bozulmaması için
-          silinmez, arşivlenir (listeden ve harcama ekranından kalkar, Arşivlenmiş türler bölümünden geri yüklenebilir).
+          “{type.name}” silinsin mi? Bu türde hiç kayıt yoksa kalıcı olarak silinir. Kayıt varsa geçmişin bozulmaması için
+          silinmez, arşivlenir (listeden ve giriş ekranından kalkar, Arşivlenmiş türler bölümünden geri yüklenebilir).
         </Notice>
         {error && <Notice tone="error">{error}</Notice>}
         <DialogActions>
@@ -214,7 +220,7 @@ function TypeForm({
                 const result = await catalogApi.deleteType(userId, type.id);
                 return result === "deleted"
                   ? `“${type.name}” silindi.`
-                  : `“${type.name}” silinmedi, arşivlendi: bu türde harcamalar var. Geri yükleyebilirsiniz.`;
+                  : `“${type.name}” silinmedi, arşivlendi: bu türde kayıtlar var. Geri yükleyebilirsiniz.`;
               })
             }
           >
@@ -258,12 +264,9 @@ function TypeForm({
       </div>
       {moving && (
         <Notice tone="warn">
-          Dikkat: “{type.name}” türündeki geçmiş harcamalar da “{from?.name}” kategorisinden “{target?.name}” kategorisine
+          Dikkat: “{type.name}” türündeki geçmiş kayıtlar da “{from?.name}” kategorisinden “{target?.name}” kategorisine
           geçer. Geçmiş aylardaki kategori toplamları ve istatistikler buna göre değişir.
-          {from?.kind !== target?.kind &&
-            (target?.kind === "investment"
-              ? " Yeni kategori yatırımdır: bu harcamalar harcama toplamlarından çıkar."
-              : " Yeni kategori harcamadır: bu kayıtlar harcama toplamlarına girer.")}
+          {from?.kind !== target?.kind && ` ${MOVE_KIND_NOTE[target?.kind ?? "spending"]}`}
         </Notice>
       )}
 
@@ -310,7 +313,7 @@ function TypeForm({
               onClick={() =>
                 void run(async () => {
                   await catalogApi.updateType(userId, type.id, { archived: true });
-                  return `“${type.name}” arşivlendi. Harcama ekranından kalktı, geçmiş harcamalar korunur.`;
+                  return `“${type.name}” arşivlendi. Giriş ekranından kalktı, geçmiş kayıtlar korunur.`;
                 })
               }
             >

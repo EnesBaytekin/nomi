@@ -5,7 +5,6 @@ import { useToday } from "../../lib/hooks";
 import { cx } from "../../ui";
 import { CompareTab } from "./CompareTab";
 import { MonthNav, OfflineBanner } from "./common";
-import { ExpensesTab } from "./ExpensesTab";
 import { SalaryTab } from "./SalaryTab";
 import { SummaryTab } from "./SummaryTab";
 
@@ -13,7 +12,6 @@ export const TABS = [
   { id: "ozet", label: "Özet", title: "Özet" },
   { id: "karsilastir", label: "Karşılaştır", title: "Karşılaştır" },
   { id: "maas", label: "Maaşım", title: "Maaşım nereye gitti?" },
-  { id: "harcamalar", label: "Harcamalar", title: "Harcamalar" },
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 
@@ -49,7 +47,7 @@ export function StatsPage({ user }: { user: User }) {
   function selectTab(id: TabId) {
     const n = new URLSearchParams();
     if (id !== "ozet") n.set("sekme", id);
-    if (params.get("ay") && id !== "harcamalar") n.set("ay", params.get("ay") as string);
+    if (params.get("ay")) n.set("ay", params.get("ay") as string);
     setParams(n);
   }
 
@@ -57,7 +55,7 @@ export function StatsPage({ user }: { user: User }) {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4">
       <h1 className="text-xl font-semibold">İstatistik</h1>
-      <div role="tablist" aria-label="İstatistik bölümleri" className="grid grid-cols-4 gap-1 rounded-xl bg-surface-2 p-1">
+      <div role="tablist" aria-label="İstatistik bölümleri" className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -87,7 +85,6 @@ export function StatsPage({ user }: { user: User }) {
         )}
         {tab === "karsilastir" && <CompareTab user={user} month={month} currentMonth={currentMonth} today={today} onMonth={setMonth} />}
         {tab === "maas" && <SalaryTab user={user} month={month} currentMonth={currentMonth} onMonth={setMonth} />}
-        {tab === "harcamalar" && <ExpensesTab user={user} today={today} />}
       </div>
     </div>
   );

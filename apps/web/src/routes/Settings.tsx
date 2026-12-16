@@ -54,9 +54,9 @@ function Logout({ user }: { user: User }) {
       <Button variant="danger" onClick={() => void askLogout()} disabled={busy}>
         Çıkış yap
       </Button>
-      <Dialog open={unsent !== null} onClose={() => setUnsent(null)} title="Gönderilmemiş harcamalar var">
+      <Dialog open={unsent !== null} onClose={() => setUnsent(null)} title="Gönderilmemiş kayıtlar var">
         <Notice tone="warn">
-          {unsent} harcama henüz sunucuya gönderilmedi. Çıkış yaparsanız bu cihazda saklanır ve aynı hesapla tekrar
+          {unsent} kayıt henüz sunucuya gönderilmedi. Çıkış yaparsanız bu cihazda saklanır ve aynı hesapla tekrar
           giriş yaptığınızda gönderilir.
         </Notice>
         <Button variant="danger" disabled={busy} onClick={() => void doLogout()}>

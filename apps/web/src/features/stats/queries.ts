@@ -1,9 +1,7 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CategoryListResponseSchema,
   CompareResponseSchema,
-  ExpenseListResponseSchema,
-  ExpenseSchema,
   PutIncomeResponseSchema,
   SalaryResponseSchema,
   SeriesResponseSchema,
@@ -11,7 +9,6 @@ import {
   type Bucket,
   type Category,
   type ExpenseType,
-  type UpdateExpenseRequest,
 } from "@nomi/shared";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
@@ -86,30 +83,6 @@ export function useSalary(userId: string, month: string) {
   });
 }
 
-export interface ExpenseFilters {
-  from: string;
-  to: string;
-  typeIds: string[];
-  categoryIds: string[];
-}
-
-export function useExpensePages(userId: string, f: ExpenseFilters) {
-  return useInfiniteQuery({
-    queryKey: [...keys.expenses(userId), "list", f.from, f.to, f.typeIds.join(","), f.categoryIds.join(",")] as const,
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => {
-      const qs = new URLSearchParams({ limit: "50" });
-      if (f.from) qs.set("from", f.from);
-      if (f.to) qs.set("to", f.to);
-      if (f.typeIds.length) qs.set("typeIds", f.typeIds.join(","));
-      if (f.categoryIds.length) qs.set("categoryIds", f.categoryIds.join(","));
-      if (pageParam) qs.set("cursor", pageParam);
-      return api.get(`/api/expenses?${qs}`, { schema: ExpenseListResponseSchema });
-    },
-    getNextPageParam: (last) => last.nextCursor,
-  });
-}
-
 /** After any change to expenses or salary: statistics, lists and the entry screen's today total refresh. */
 export function useInvalidateMoney(userId: string) {
   const qc = useQueryClient();
@@ -119,23 +92,6 @@ export function useInvalidateMoney(userId: string) {
       qc.invalidateQueries({ queryKey: keys.expenses(userId) }),
       qc.invalidateQueries({ queryKey: keys.todayAll(userId) }),
     ]);
-}
-
-export function useUpdateExpense(userId: string) {
-  const invalidate = useInvalidateMoney(userId);
-  return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: UpdateExpenseRequest }) =>
-      api.patch(`/api/expenses/${id}`, patch, { schema: ExpenseSchema }),
-    onSuccess: () => invalidate(),
-  });
-}
-
-export function useDeleteExpense(userId: string) {
-  const invalidate = useInvalidateMoney(userId);
-  return useMutation({
-    mutationFn: (id: string) => api.delete(`/api/expenses/${id}`),
-    onSuccess: () => invalidate(),
-  });
 }
 
 export function usePutSalary(userId: string) {

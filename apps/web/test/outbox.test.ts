@@ -260,16 +260,16 @@ describe("today total", () => {
   const payload = (pid: string, amountMinor: number, occurredAt = now) => ({ id: pid, typeId: T1, amountMinor, occurredAt });
 
   it("adds unsent items to the server value", () => {
-    const t = computeTodayTotal([{ id: "s1", amountMinor: 1000 }], [mk({ expenseId: "a", payload: payload("a", 500) })], today, "Europe/Istanbul");
+    const t = computeTodayTotal([{ id: "s1", typeId: T1, amountMinor: 1000 }], [mk({ expenseId: "a", payload: payload("a", 500) })], today, "Europe/Istanbul");
     expect(t).toBe(1500);
   });
   it("does not double count an item already visible on the server", () => {
-    const t = computeTodayTotal([{ id: "a", amountMinor: 500 }], [mk({ expenseId: "a", payload: payload("a", 500) })], today, "Europe/Istanbul");
+    const t = computeTodayTotal([{ id: "a", typeId: T1, amountMinor: 500 }], [mk({ expenseId: "a", payload: payload("a", 500) })], today, "Europe/Istanbul");
     expect(t).toBe(500);
   });
   it("excludes expenses with a queued delete", () => {
     const t = computeTodayTotal(
-      [{ id: "a", amountMinor: 500 }],
+      [{ id: "a", typeId: T1, amountMinor: 500 }],
       [mk({ seq: 2, kind: "delete", expenseId: "a" }), mk({ expenseId: "b", payload: payload("b", 700) }), mk({ seq: 3, kind: "delete", expenseId: "b" })],
       today,
       "Europe/Istanbul",
@@ -287,5 +287,32 @@ describe("today total", () => {
       "Europe/Istanbul",
     );
     expect(t).toBe(0);
+  });
+
+  it("nets refunds against spending and ignores investment and income-kind types", () => {
+    const kinds: Record<string, "spending" | "investment" | "income"> = { sp: "spending", inv: "investment", inc: "income" };
+    const kindOf = (id: string) => kinds[id];
+    const t = computeTodayTotal(
+      [
+        { id: "1", typeId: "sp", amountMinor: 10_000 },
+        { id: "2", typeId: "sp", amountMinor: 3_000, direction: "income" },
+        { id: "3", typeId: "inv", amountMinor: 50_000 },
+        { id: "4", typeId: "inc", amountMinor: 90_000, direction: "income" },
+      ],
+      [
+        mk({ expenseId: "u1", payload: { ...payload("u1", 500), typeId: "sp" } }),
+        mk({ expenseId: "u2", payload: { ...payload("u2", 200), typeId: "sp", direction: "income" } }),
+        mk({ expenseId: "u3", payload: { ...payload("u3", 9_000), typeId: "inv" } }),
+      ],
+      today,
+      "Europe/Istanbul",
+      kindOf,
+    );
+    expect(t).toBe(10_000 - 3_000 + 500 - 200);
+  });
+  it("can go negative when refunds exceed spending, and treats a missing direction as expense", () => {
+    const sp = () => "spending" as const;
+    expect(computeTodayTotal([{ id: "1", typeId: T1, amountMinor: 700, direction: "income" }], [], today, "Europe/Istanbul", sp)).toBe(-700);
+    expect(computeTodayTotal([{ id: "1", typeId: T1, amountMinor: 700 }], [mk({ expenseId: "o", payload: payload("o", 100) })], today, "Europe/Istanbul", sp)).toBe(800);
   });
 });

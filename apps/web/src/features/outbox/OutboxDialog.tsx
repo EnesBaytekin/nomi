@@ -1,6 +1,8 @@
-import { formatKurus, type ExpenseType } from "@nomi/shared";
+import { type Category, type ExpenseType } from "@nomi/shared";
 import { useState } from "react";
+import { isTypeAllowed, kindOfType } from "../../lib/entryTypes";
 import { changeType, discardItem, type OutboxItem } from "../../lib/outbox";
+import { signedKurus } from "../../lib/signed";
 import { sync } from "../../lib/sync";
 import { Button, Dialog, Notice } from "../../ui";
 
@@ -11,14 +13,18 @@ function timeOf(ms: number): string {
   return new Date(ms).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-function ItemRow({ item, types }: { item: OutboxItem; types: ExpenseType[] }) {
+function ItemRow({ item, types, categories }: { item: OutboxItem; types: ExpenseType[]; categories: Category[] }) {
   const [pick, setPick] = useState("");
   const typeName = types.find((t) => t.id === item.payload?.typeId)?.name ?? "Bilinmeyen tür";
   const title =
     item.kind === "create" && item.payload
-      ? `${formatKurus(item.payload.amountMinor)} · ${typeName}`
+      ? `${signedKurus(item.payload.direction ?? "expense", item.payload.amountMinor)} · ${typeName}`
       : "Geri alma (silme) isteği";
   const failed = item.state === "failed";
+  // An expense must never land on an income-kind type; an income may go on any type.
+  const choices = types.filter((t) =>
+    isTypeAllowed(item.payload?.direction ?? "expense", kindOfType(t.id, types, categories)),
+  );
   const fixable = failed && item.kind === "create" && !!item.error?.code && TYPE_FIXABLE.has(item.error.code);
 
   return (
@@ -40,7 +46,7 @@ function ItemRow({ item, types }: { item: OutboxItem; types: ExpenseType[] }) {
               className="min-h-11 rounded-xl border border-border bg-surface px-2"
             >
               <option value="">Tür seçin</option>
-              {types.map((t) => (
+              {choices.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.icon} {t.name}
                 </option>
@@ -73,18 +79,20 @@ export function OutboxDialog({
   userId: _userId,
   items,
   types,
+  categories,
 }: {
   open: boolean;
   onClose: () => void;
   userId: string;
   items: OutboxItem[];
   types: ExpenseType[];
+  categories: Category[];
 }) {
   const hasPending = items.some((i) => i.state === "pending");
   return (
-    <Dialog open={open} onClose={onClose} title="Gönderilmemiş harcamalar">
+    <Dialog open={open} onClose={onClose} title="Gönderilmemiş kayıtlar">
       {items.length === 0 ? (
-        <Notice>Bekleyen harcama yok.</Notice>
+        <Notice>Bekleyen kayıt yok.</Notice>
       ) : (
         <>
           {hasPending && (
@@ -92,7 +100,7 @@ export function OutboxDialog({
           )}
           <ul className="flex flex-col gap-2">
             {items.map((i) => (
-              <ItemRow key={i.seq} item={i} types={types} />
+              <ItemRow key={i.seq} item={i} types={types} categories={categories} />
             ))}
           </ul>
           {hasPending && (
