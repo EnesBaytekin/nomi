@@ -1,24 +1,47 @@
 import type { AppConfig } from "../config.js";
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export type OriginScheme = "http" | "https";
 
-/**
- * Origins accepted on /api/auth/*: exactly `publicOrigin`. Outside production, when it is a loopback address
- * (the documented dev setup: Vite on localhost:5173 proxying /api), the other loopback spellings with the same
- * scheme and port are accepted too, so opening 127.0.0.1:5173 instead of localhost:5173 also works.
- */
-export function allowedOrigins(config: Pick<AppConfig, "publicOrigin" | "env">): Set<string> {
-  const allowed = new Set([config.publicOrigin]);
-  if (config.env === "production") return allowed;
-  const url = new URL(config.publicOrigin);
-  if (LOOPBACK.has(url.hostname)) {
-    for (const host of LOOPBACK) allowed.add(`${url.protocol}//${host}${url.port ? `:${url.port}` : ""}`);
+/** Parses a browser Origin header value: http(s) only, no path/query/userinfo. */
+function parseOrigin(value: string): { scheme: OriginScheme; host: string; origin: string } | null {
+  if (!/^https?:\/\/[^\s/?#@\\]+$/i.test(value)) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
   }
-  return allowed;
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  return { scheme: url.protocol === "https:" ? "https" : "http", host: url.host, origin: url.origin };
 }
 
-/** Safe methods may omit Origin; any Origin that is present must match exactly (so "null" is rejected). */
-export function originAllowed(allowed: Set<string>, method: string, origin: string | undefined): boolean {
-  if (origin === undefined) return method === "GET" || method === "HEAD";
-  return allowed.has(origin);
+/** host[:port] of the raw Host header, normalised like URL.host (lower case, default port of `scheme` dropped). */
+function normaliseHost(raw: string | undefined, scheme: OriginScheme): string | null {
+  if (!raw || !/^[^\s/?#@\\]+$/.test(raw)) return null;
+  try {
+    return new URL(`${scheme}://${raw}`).host;
+  } catch {
+    return null;
+  }
+}
+
+export type OriginDecision = { ok: true; scheme: OriginScheme | null } | { ok: false };
+
+/**
+ * Same-origin check for /api/auth/*. The Origin's host:port must equal the raw Host header (the scheme is not
+ * compared: TLS may end at a tunnel). X-Forwarded-Host is never consulted. `publicOrigin`, when configured, is one
+ * extra exact origin for proxies that rewrite Host. A missing Origin is only fine for GET/HEAD (scheme null).
+ * The returned scheme is the Origin's scheme and picks the refresh cookie variant.
+ */
+export function checkOrigin(
+  publicOrigin: AppConfig["publicOrigin"],
+  method: string,
+  origin: string | undefined,
+  host: string | undefined,
+): OriginDecision {
+  if (origin === undefined) return method === "GET" || method === "HEAD" ? { ok: true, scheme: null } : { ok: false };
+  const parsed = parseOrigin(origin);
+  if (!parsed) return { ok: false };
+  if (publicOrigin !== null && origin === publicOrigin) return { ok: true, scheme: parsed.scheme };
+  return normaliseHost(host, parsed.scheme) === parsed.host ? { ok: true, scheme: parsed.scheme } : { ok: false };
 }

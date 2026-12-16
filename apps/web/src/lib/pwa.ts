@@ -7,6 +7,8 @@ import { ui } from "./uiState";
  * and the banner is hidden while an entry is in progress.
  */
 export function registerPwa(): void {
+  // Insecure context (plain http on an IP): there is no service worker support, so nothing to register.
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   const updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {

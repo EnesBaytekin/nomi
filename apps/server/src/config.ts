@@ -21,8 +21,11 @@ export interface AppConfig {
   jwtSecret: string;
   /** HMAC key for refresh tokens. Never log. */
   refreshKey: string;
-  /** Exact browser origin (scheme://host[:port]) for the Origin check on /api/auth/*. */
-  publicOrigin: string;
+  /**
+   * Optional extra browser origin (scheme://host[:port]) accepted on /api/auth/* besides the same-origin rule,
+   * for proxies that rewrite the Host header. null = same-origin only.
+   */
+  publicOrigin: string | null;
   /**
    * Number of trusted proxy hops in front of the app (0 = none: the socket address is the client IP).
    * With N > 0 the client IP is the Nth entry from the RIGHT of X-Forwarded-For (counting the socket peer as
@@ -51,7 +54,7 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATA_DIR: z.string().min(1, "must not be empty").default("data"),
   SECRETS_DIR: z.string().min(1, "must not be empty").default("secrets"),
-  PUBLIC_ORIGIN: z.url().default("http://localhost:5173"),
+  PUBLIC_ORIGIN: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.url().optional()),
   TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   STATIC_DIR: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -115,12 +118,9 @@ export function loadConfig(
       `Invalid configuration: DATA_DIR (${dataDir}) and SECRETS_DIR (${secretsDir}) must be separate, non-nested directories`,
     );
   }
-  const origin = new URL(e.PUBLIC_ORIGIN);
-  if (origin.protocol !== "http:" && origin.protocol !== "https:") {
+  const origin = e.PUBLIC_ORIGIN === undefined ? null : new URL(e.PUBLIC_ORIGIN);
+  if (origin && origin.protocol !== "http:" && origin.protocol !== "https:") {
     throw new ConfigError("Invalid configuration: PUBLIC_ORIGIN must be an http(s) origin");
-  }
-  if (e.NODE_ENV === "production" && origin.protocol !== "https:") {
-    throw new ConfigError("Invalid configuration: PUBLIC_ORIGIN must be https in production (Secure cookies)");
   }
 
   const dbPath = path.join(dataDir, DB_FILE_NAME);
@@ -162,7 +162,7 @@ export function loadConfig(
     dbKey: dbKey.toLowerCase(),
     jwtSecret: readSecret("jwt_secret", files.jwtSecret, strong),
     refreshKey: readSecret("refresh_key", files.refreshKey, strong),
-    publicOrigin: origin.origin,
+    publicOrigin: origin ? origin.origin : null,
     trustedProxyHops: e.TRUSTED_PROXY_HOPS,
     staticDir: e.STATIC_DIR ? abs(e.STATIC_DIR) : null,
     logLevel: e.LOG_LEVEL,

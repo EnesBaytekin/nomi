@@ -23,7 +23,8 @@ services:
       SECRETS_DIR: /secrets
       BACKUP_DIR: /backups
       STATIC_DIR: /app/apps/web/dist
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env (copy env.example to .env)}
+      # Optional (empty = same-origin only). See env.example.
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       # Number of proxies in front of the app (client IP for rate limiting). See env.example before changing it.
       TRUSTED_PROXY_HOPS: ${NOMI_TRUSTED_PROXY_HOPS:-1}
       LOG_LEVEL: ${NOMI_LOG_LEVEL:-info}

@@ -71,7 +71,8 @@ docker compose exec -T app test ! -w /app || fail "root filesystem is writable"
 docker compose exec -T app nomi backup list >/dev/null || fail "nomi command is not usable"
 
 step "create a user, log in, add an expense"
-origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' .env)
+# Any address works: log in with the address actually used (same-origin: Origin host == Host header).
+origin="http://127.0.0.1:$port"
 password="smoke-test-password-$$"
 printf '%s\n' "$password" | docker compose exec -T app nomi user create smoke
 login() {
@@ -81,7 +82,14 @@ login() {
 }
 token=$(login)
 [ -n "$token" ] || fail "login returned no access token"
-grep -i '^set-cookie: __Secure-nomi_rt=' headers.txt | grep -i 'HttpOnly' | grep -qi 'Secure' || fail "refresh cookie missing or not hardened"
+grep -i '^set-cookie: nomi_rt=' headers.txt | grep -i 'HttpOnly' | grep -qi 'SameSite=Strict' || fail "refresh cookie missing or not hardened"
+grep -i '^set-cookie: nomi_rt=' headers.txt | grep -qi 'Secure' && fail "plain-http refresh cookie must not be Secure"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' -H 'Content-Type: application/json' \
+  -d "{\"username\":\"smoke\",\"password\":\"$password\"}" "http://127.0.0.1:$port/api/auth/login")" = 403 ] || fail "foreign Origin was not rejected with 403"
+# The same address behind TLS (a tunnel) must get the Secure cookie.
+curl -fsS -o /dev/null -D headers-tls.txt -H "Origin: https://127.0.0.1:$port" -H 'Content-Type: application/json' \
+  -d "{\"username\":\"smoke\",\"password\":\"$password\"}" "http://127.0.0.1:$port/api/auth/login"
+grep -i '^set-cookie: __Secure-nomi_rt=' headers-tls.txt | grep -i 'HttpOnly' | grep -qi '; Secure' || fail "https refresh cookie missing or not Secure"
 types=$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/types")
 type_id=$(printf '%s' "$types" | sed -n 's/^{"types":\[{"id":"\([^"]*\)".*/\1/p')
 [ -n "$type_id" ] || fail "default expense types missing"

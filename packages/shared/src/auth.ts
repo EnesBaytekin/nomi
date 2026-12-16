@@ -3,7 +3,10 @@ import { EpochMsSchema, IdSchema, TimeZoneSchema } from "./common.js";
 
 export const MIN_PASSWORD_LENGTH = 12;
 export const ACCESS_TOKEN_TTL_SECONDS = 600;
+/** Refresh cookie used when the page was loaded over https (Secure). */
 export const REFRESH_COOKIE_NAME = "__Secure-nomi_rt";
+/** Refresh cookie used over plain http, where browsers drop Secure cookies. Never read on https requests. */
+export const REFRESH_COOKIE_NAME_HTTP = "nomi_rt";
 
 export const UserSchema = z.object({
   id: IdSchema,

@@ -70,7 +70,7 @@ Investment is reported separately and excluded from spending totals.
 ## Auth
 
 - Access token: 10-minute HS256 JWT (`sub`, `sid`, `gen`), kept in JS memory, sent as Bearer. Each request checks the session row, so revocation is immediate.
-- Refresh token: cookie `__Secure-nomi_rt`; `HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=7d`.
+- Refresh token: cookie chosen by the scheme of the validated `Origin`. https: `__Secure-nomi_rt`; `HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=7d`. http: `nomi_rt` with the same attributes but no `Secure` (browsers drop Secure cookies on plain http, so the session would die on every reload). Refresh and logout read only the cookie of the request's scheme, so a cookie planted over http is never usable on https; clearing (logout, failed refresh, revoking the current session) targets the same variant.
 - Every refresh sets `expires_at = now + 7d` and reissues the cookie. No absolute cap. Refresh on cold start, and on resume when the access token has expired.
 - Refresh token value is `sid.gen.HMAC(REFRESH_KEY, sid|gen)`. After checking MAC, expiry and revocation, in one transaction:
   1. `gen == current`: increment, clear `gen_confirmed_at`, return the new token.
@@ -78,7 +78,8 @@ Investment is reported separately and excluded from spending totals.
   3. Otherwise: reuse. Revoke the session.
 - Current gen is confirmed when an API call first uses an access JWT carrying it.
 - Client wraps refresh in `navigator.locks`. Only a definitive 401 from refresh leads to login; network errors and 5xx never do.
-- Exact `Origin` check on `/api/auth/*`. Strict CSP, no third-party scripts.
+- Same-origin check on `/api/auth/*`: the host:port of `Origin` must equal the raw `Host` header (case-insensitive, default ports normalised; scheme not compared because TLS may end at a tunnel; `X-Forwarded-Host` is never used). `null`, malformed and non-http(s) origins get 403 `FORBIDDEN`; a missing `Origin` is allowed only for GET/HEAD. So any address works (localhost, LAN IP, Tailscale, tunnel domain) and cross-site requests are blocked. `PUBLIC_ORIGIN` is optional: one extra exactly-matched origin for proxies that rewrite `Host`.
+- Plain http sends the password and session unencrypted: suitable for trusted networks or Tailscale only. Installing as an app and offline use (service worker) need https; the web app tolerates insecure contexts (no `navigator.locks`, `crypto.randomUUID`, service worker). Strict CSP, no third-party scripts.
 - argon2id (`@node-rs/argon2`, 19 MiB, t=2, p=1 or stronger), 12-character minimum, dummy verify for unknown usernames.
 - Login rate limits per IP and per username, with backoff instead of lockout.
 - Password change revokes other sessions. Sessions can be listed and revoked.

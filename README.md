@@ -19,7 +19,7 @@ Gereksinim: Docker Engine ve Docker Compose v2. Kaynak kodu veya `git` gerekmez.
 3. İmajı yükleyin (internetten çekmez, yalnızca bu arşivi kullanır):
    `gunzip -c nomi-image-*-linux-amd64.tar.gz | docker load`
 4. Ayar dosyasını oluşturun: `cp env.example .env`, sonra `.env` dosyasını düzenleyin:
-   - `PUBLIC_ORIGIN`: kullanıcıların uygulamayı açtığı adres, örn. `https://nomi.alanadiniz.com` (https zorunlu, sonunda `/` olmasın).
+   - `PUBLIC_ORIGIN`: genellikle **gerekmez**, yorum satırı kalabilir. nomi hangi adresle açılırsa açılsın (localhost, yerel ağ IP'si, Tailscale IP'si, tünel alan adı) doğru kullanıcı adı ve parola ile giriş yapılır. Yalnızca bir vekil sunucu `Host` başlığını değiştiriyorsa ve giriş "adres reddedildi" diyorsa, kullanıcıların açtığı adresi (örn. `https://nomi.alanadiniz.com`, sonunda `/` olmasın) buraya yazın.
    - `NOMI_PORT`: bu makinedeki port (varsayılan 3000).
    - `NOMI_BIND`: varsayılan `127.0.0.1` (yalnızca bu makine). Tünel başka bir makinedeyse `0.0.0.0` yapın.
    - `NOMI_TRUSTED_PROXY_HOPS`: önünüzdeki vekil sayısı (0-5). Port `127.0.0.1`'e bağlıyken trafik cloudflared üzerinden geldiği için varsayılan `1`'dir. Port doğrudan internete açıksa (vekil yok) **mutlaka `0`** olmalıdır; aksi halde istemciler IP'lerini taklit edip giriş hız sınırını atlatabilir.
@@ -28,7 +28,7 @@ Gereksinim: Docker Engine ve Docker Compose v2. Kaynak kodu veya `git` gerekmez.
 6. **Hemen şifreleme anahtarını yedekleyin** (aşağıya bakın).
 7. İlk kullanıcıyı oluşturun (kayıt ekranı yoktur): `docker compose exec app nomi user create <kullanıcıadı>`
    Parola terminalde (TTY) sorulur, en az 12 karakter; komutu bir betikten çalıştırıyorsanız parolayı standart girdiden verin (`docker compose exec -T app nomi user create <kullanıcıadı> < parola.txt`). Diğer komutlar: `nomi user list`, `nomi user reset-password|disable|enable <kullanıcıadı>`.
-8. Cloudflare Tunnel'ı yönlendirin (aşağıya bakın) ve `PUBLIC_ORIGIN` adresini tarayıcıdan açın.
+8. Uygulamayı tarayıcıdan açın: `http://localhost:3000`, yerel ağdan `http://<makine-ip>:3000` (bunun için `NOMI_BIND=0.0.0.0` gerekir) veya Cloudflare Tunnel alan adınızdan (aşağıya bakın).
 
 Veri, gizli anahtarlar ve yedekler üç ayrı Docker volume'unda durur (`nomi_data`, `nomi_secrets`, `nomi_backups`). Volume'lar imajdaki root olmayan kullanıcıya ait oluşturulduğu için `chown` gerekmez. Konteyner salt okunur kök dosya sistemiyle, tüm Linux yetenekleri kaldırılmış ve `no-new-privileges` ile çalışır.
 
@@ -45,7 +45,9 @@ chmod 600 db_key.yedek
 
 ## Cloudflare Tunnel
 
-`PUBLIC_ORIGIN`, tünelde tanımladığınız genel host adıyla birebir aynı olmalıdır (`https://nomi.alanadiniz.com`); giriş istekleri `Origin` başlığıyla bu değere karşı doğrulanır.
+Giriş istekleri aynı-kaynak (same-origin) kuralıyla doğrulanır: tarayıcının `Origin` adresindeki host:port, sunucuya gelen `Host` başlığına eşit olmalıdır. Bu yüzden herhangi bir adres çalışır; başka sitelerden gelen istekler reddedilir. `PUBLIC_ORIGIN` ayarı gerekmez.
+
+**Düz http uyarısı:** `http://` ile açtığınızda parola ve oturum şifrelenmeden ağdan geçer; yalnızca güvendiğiniz ağlarda veya Tailscale içinde kullanın (internete açık adres için https/tünel kullanın). Http'de oturum çerezi `nomi_rt` (Secure olmayan), https'de `__Secure-nomi_rt` adıyla tutulur. Uygulamayı yüklemek (PWA) ve çevrimdışı kullanım **https** gerektirir (`localhost` hariç); düz http'de uygulama çalışır ama çevrimdışı önbellek ve yükleme yoktur.
 
 - **cloudflared makinede bir süreç/servis olarak çalışıyorsa:** tünelin servis adresi `http://127.0.0.1:<NOMI_PORT>`. `NOMI_BIND=127.0.0.1` kalabilir.
 - **cloudflared ayrı bir konteynerse:** iki yol var.
@@ -112,7 +114,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 Geliştirme ayarları kök dizindeki `.env.example` dosyasındadır; **son kullanıcı** ayarları `deploy/env.example` dosyasıdır (release'e `env.example` adıyla eklenir) ve değişken adları farklıdır (`NOMI_PORT` vb.).
 
-Sunucu üretim düzeninde yerel olarak çalıştırmak için: `npm run build`, ardından `NODE_ENV=production PUBLIC_ORIGIN=https://nomi.example.com STATIC_DIR=apps/web/dist DATA_DIR=... SECRETS_DIR=... BACKUP_DIR=... node apps/server/dist/main.js`. Komutlar: `node apps/server/dist/backup-cli.js backup|restore`.
+Sunucu üretim düzeninde yerel olarak çalıştırmak için: `npm run build`, ardından `NODE_ENV=production STATIC_DIR=apps/web/dist DATA_DIR=... SECRETS_DIR=... BACKUP_DIR=... node apps/server/dist/main.js`. Komutlar: `node apps/server/dist/backup-cli.js backup|restore`.
 
 İmajı yerelde denemek: `docker build --build-arg VERSION=0.0.0-dev -t nomi:0.0.0-dev .`. Sürüm arşivinin tam smoke testi (Docker gerekir): `scripts/smoke-test.sh <docker-compose.yml, env.example ve .tar.gz içeren klasör>`.
 

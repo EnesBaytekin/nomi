@@ -44,7 +44,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   UNAUTHENTICATED: "Oturum açmanız gerekiyor.",
   INVALID_CREDENTIALS: "Kullanıcı adı veya parola hatalı.",
   USER_DISABLED: "Bu hesap devre dışı bırakılmış.",
-  FORBIDDEN: "Bu işlem için izniniz yok.",
+  FORBIDDEN:
+    "Bu adres reddedildi. Bir vekil sunucu Host başlığını değiştiriyor olabilir; sunucuda PUBLIC_ORIGIN ayarlanabilir.",
   NOT_FOUND: "Kayıt bulunamadı.",
   CONFLICT: "Bu işlem mevcut bir kayıtla çakışıyor.",
   IDEMPOTENCY_CONFLICT: "Bu kimlikle farklı içerikte bir kayıt zaten var.",

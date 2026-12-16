@@ -3,7 +3,7 @@ import { SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
 import { sessions } from "../src/db/schema.js";
 import { eq } from "drizzle-orm";
-import { PASSWORD, DAY, createAuthApp, ORIGIN } from "./auth-helpers.js";
+import { PASSWORD, DAY, createAuthApp, ORIGIN, HTTPS_COOKIE, HTTP_COOKIE } from "./auth-helpers.js";
 
 const code = (res: { json(): unknown }) => ErrorResponseSchema.parse(res.json()).error.code;
 
@@ -17,8 +17,9 @@ describe("login, /me, logout", () => {
     expect(body.expiresIn).toBe(600);
     expect(body.user.username).toBe("Alice");
     const setCookie = String(res.headers["set-cookie"]);
-    expect(setCookie).toMatch(/^__Secure-nomi_rt=/);
-    for (const attr of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/api/auth", "Max-Age=604800"]) expect(setCookie).toContain(attr);
+    expect(setCookie).toMatch(/^nomi_rt=/);
+    for (const attr of ["HttpOnly", "SameSite=Strict", "Path=/api/auth", "Max-Age=604800"]) expect(setCookie).toContain(attr);
+    expect(setCookie).not.toContain("Secure");
     expect((await get("/api/me", token)).json().user.id).toBe(body.user.id);
 
     expect((await post("/api/auth/logout", { cookie })).statusCode).toBe(204);
@@ -192,30 +193,96 @@ describe("access tokens", () => {
 });
 
 describe("Origin check", () => {
-  it("rejects wrong, null and missing Origin on state-changing auth routes", async () => {
-    const { post, addUser } = await createAuthApp({ config: { env: "production", publicOrigin: "https://nomi.example.com" } });
+  const creds = { username: "alice", password: PASSWORD };
+  const sameOriginCases: [string, string][] = [
+    ["http://192.168.1.20:3000", "192.168.1.20:3000"],
+    ["http://100.101.102.103:3000", "100.101.102.103:3000"],
+    ["https://nomi.example.com", "nomi.example.com"],
+    ["https://NOMI.example.com", "nomi.example.com"],
+    ["https://nomi.example.com:443", "nomi.example.com"],
+    ["https://nomi.example.com", "NOMI.example.com:443"],
+    ["http://localhost:5173", "localhost:5173"],
+    ["http://127.0.0.1:5173", "127.0.0.1:5173"],
+    ["http://[::1]:5173", "[::1]:5173"],
+    ["http://nomi.example.com:80", "nomi.example.com"],
+  ];
+
+  it.each(sameOriginCases)("accepts Origin %s with Host %s", async (origin, host) => {
+    const { post, addUser } = await createAuthApp();
     await addUser("alice");
-    const body = { username: "alice", password: PASSWORD };
-    for (const origin of ["https://evil.example", "null", "https://nomi.example.com.evil.io", "http://nomi.example.com", "https://nomi.example.com/"]) {
-      const res = await post("/api/auth/login", { body, origin });
+    expect((await post("/api/auth/login", { body: creds, origin, headers: { host } })).statusCode).toBe(200);
+  });
+
+  it("accepts https Origin when TLS ended at the tunnel (Host only, scheme not compared)", async () => {
+    const { post, addUser } = await createAuthApp({ config: { env: "production" } });
+    await addUser("alice");
+    const res = await post("/api/auth/login", { body: creds, origin: "https://nomi.example.com", headers: { "x-forwarded-proto": "http" } });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("rejects cross-site, null, malformed, other port, other scheme garbage and X-Forwarded-Host spoofing", async () => {
+    const { post, addUser } = await createAuthApp({ config: { env: "production" } });
+    await addUser("alice");
+    const host = "nomi.example.com";
+    const bad: [string, Record<string, string>][] = [
+      ["https://evil.example", { host }],
+      ["null", { host }],
+      ["https://nomi.example.com.evil.io", { host }],
+      ["https://nomi.example.com:8443", { host }],
+      ["http://nomi.example.com:3000", { host }],
+      ["https://nomi.example.com/", { host }],
+      ["https://nomi.example.com/path", { host }],
+      ["https://user@nomi.example.com", { host }],
+      ["not a url", { host }],
+      ["", { host }],
+      ["ftp://nomi.example.com", { host }],
+      ["chrome-extension://nomi.example.com", { host }],
+      ["file://nomi.example.com", { host }],
+      ["https://evil.example", { host, "x-forwarded-host": "evil.example" }],
+      ["https://evil.example", { host: "nomi.example.com", "x-forwarded-host": "evil.example", forwarded: "host=evil.example" }],
+    ];
+    for (const [origin, headers] of bad) {
+      const res = await post("/api/auth/login", { body: creds, origin, headers });
       expect(res.statusCode, origin).toBe(403);
       expect(code(res)).toBe("FORBIDDEN");
     }
-    expect((await post("/api/auth/login", { body, origin: null })).statusCode).toBe(403);
-    expect((await post("/api/auth/refresh", { origin: "https://evil.example" })).statusCode).toBe(403);
-    expect((await post("/api/auth/login", { body, origin: "https://nomi.example.com" })).statusCode).toBe(200);
-    // production does not accept dev aliases
-    expect((await post("/api/auth/login", { body, origin: "http://localhost:5173" })).statusCode).toBe(403);
+    // Host spoofing via X-Forwarded-Host must not let a mismatching Origin through even when it matches that header.
+    const spoof = await post("/api/auth/login", { body: creds, origin: "https://evil.example", headers: { host, "x-forwarded-host": "evil.example" } });
+    expect(spoof.statusCode).toBe(403);
+    expect((await post("/api/auth/refresh", { origin: "https://evil.example", headers: { host } })).statusCode).toBe(403);
+    expect((await post("/api/auth/login", { body: creds, origin: null })).statusCode).toBe(403);
+    expect((await post("/api/auth/logout", { origin: null })).statusCode).toBe(403);
   });
 
-  it("accepts the documented dev setup (Vite on localhost:5173) and its loopback aliases outside production", async () => {
-    const { post, addUser } = await createAuthApp({ config: { env: "development", publicOrigin: ORIGIN } });
+  it("allows a missing Origin only on GET and HEAD", async () => {
+    const { app, login, addUser } = await createAuthApp();
     await addUser("alice");
-    const body = { username: "alice", password: PASSWORD };
-    expect((await post("/api/auth/login", { body, origin: "http://localhost:5173" })).statusCode).toBe(200);
-    expect((await post("/api/auth/login", { body, origin: "http://127.0.0.1:5173" })).statusCode).toBe(200);
-    expect((await post("/api/auth/login", { body, origin: "http://localhost:3000" })).statusCode).toBe(403);
-    expect((await post("/api/auth/login", { body, origin: "http://evil.example:5173" })).statusCode).toBe(403);
+    const { token } = await login("alice");
+    const headers = { authorization: `Bearer ${token}` };
+    expect((await app.inject({ method: "GET", url: "/api/auth/sessions", headers })).statusCode).toBe(200);
+    expect((await app.inject({ method: "HEAD", url: "/api/auth/sessions", headers })).statusCode).toBe(200);
+    expect((await app.inject({ method: "DELETE", url: `/api/auth/sessions/${crypto.randomUUID()}`, headers })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/auth/sessions", headers: { ...headers, origin: "https://evil.example" } })).statusCode).toBe(403);
+  });
+
+  it("PUBLIC_ORIGIN is one extra exact origin (proxy that rewrites Host)", async () => {
+    const { post, addUser } = await createAuthApp({ config: { publicOrigin: "https://nomi.example.com" } });
+    await addUser("alice");
+    const rewritten = { host: "127.0.0.1:3000" };
+    expect((await post("/api/auth/login", { body: creds, origin: "https://nomi.example.com", headers: rewritten })).statusCode).toBe(200);
+    for (const origin of ["http://nomi.example.com", "https://nomi.example.com:8443", "https://evil.example", "https://nomi.example.com.evil.io"]) {
+      expect((await post("/api/auth/login", { body: creds, origin, headers: rewritten })).statusCode, origin).toBe(403);
+    }
+    // same-origin still works as well
+    expect((await post("/api/auth/login", { body: creds, origin: "http://192.168.1.20:3000" })).statusCode).toBe(200);
+  });
+
+  it("works for the dev setup: Vite keeps the browser Host for any loopback spelling", async () => {
+    const { post, addUser } = await createAuthApp({ config: { env: "development" } });
+    await addUser("alice");
+    for (const h of ["localhost:5173", "127.0.0.1:5173"]) {
+      expect((await post("/api/auth/login", { body: creds, origin: `http://${h}`, headers: { host: h } })).statusCode).toBe(200);
+    }
   });
 
   it("does not apply to bearer-authenticated /api/me", async () => {
@@ -265,7 +332,7 @@ describe("password change and sessions", () => {
     expect(list.sessions).toHaveLength(2);
     expect(list.sessions.filter((s) => s.current)).toHaveLength(1);
     const bobSession = db.db.select().from(sessions).where(eq(sessions.userId, (await get("/api/me", bob.token)).json().user.id)).get()!;
-    const del = (id: string, token: string) => app.inject({ method: "DELETE", url: `/api/auth/sessions/${id}`, headers: { authorization: `Bearer ${token}`, origin: ORIGIN } });
+    const del = (id: string, token: string) => app.inject({ method: "DELETE", url: `/api/auth/sessions/${id}`, headers: { authorization: `Bearer ${token}`, origin: ORIGIN, host: new URL(ORIGIN).host } });
     const cross = await del(bobSession.id, a1.token);
     expect(cross.statusCode).toBe(404);
     expect(code(cross)).toBe("NOT_FOUND");
@@ -275,6 +342,92 @@ describe("password change and sessions", () => {
     expect((await del(other.id, a1.token)).statusCode).toBe(204);
     expect((await get("/api/me", a2.token)).statusCode).toBe(401);
     expect((await del(other.id, a1.token)).statusCode).toBe(404);
+  });
+});
+
+describe("refresh cookie variants", () => {
+  const attrs = (h: unknown) => String(h).split(/;\s*/);
+
+  it("https: __Secure-nomi_rt with Secure, HttpOnly, SameSite=Strict, Path=/api/auth, 7 days", async () => {
+    const { post, addUser } = await createAuthApp();
+    await addUser("alice");
+    const res = await post("/api/auth/login", { body: { username: "alice", password: PASSWORD }, origin: "https://nomi.example.com" });
+    expect(res.statusCode).toBe(200);
+    const a = attrs(res.headers["set-cookie"]);
+    expect(a[0]).toMatch(/^__Secure-nomi_rt=[^=]+/);
+    expect(a.slice(1).sort()).toEqual(["HttpOnly", "Max-Age=604800", "Path=/api/auth", "SameSite=Strict", "Secure"]);
+  });
+
+  it("http: nomi_rt with the same attributes except Secure", async () => {
+    const { post, addUser } = await createAuthApp();
+    await addUser("alice");
+    const res = await post("/api/auth/login", { body: { username: "alice", password: PASSWORD }, origin: "http://192.168.1.20:3000" });
+    const a = attrs(res.headers["set-cookie"]);
+    expect(a[0]).toMatch(/^nomi_rt=[^=]+/);
+    expect(a.slice(1).sort()).toEqual(["HttpOnly", "Max-Age=604800", "Path=/api/auth", "SameSite=Strict"]);
+  });
+
+  it("reload over http: refresh with nomi_rt works and re-issues nomi_rt; logout ends the session", async () => {
+    const { post, addUser, cookieValue, get } = await createAuthApp();
+    await addUser("alice");
+    const origin = "http://192.168.1.20:3000";
+    const first = await post("/api/auth/login", { body: { username: "alice", password: PASSWORD }, origin });
+    const r = await post("/api/auth/refresh", { origin, cookie: cookieValue(first)! });
+    expect(r.statusCode).toBe(200);
+    expect(r.cookies.map((c) => c.name)).toEqual([HTTP_COOKIE]);
+    const out = await post("/api/auth/logout", { origin, cookie: cookieValue(r)! });
+    expect(out.statusCode).toBe(204);
+    expect(out.cookies[0]).toMatchObject({ name: HTTP_COOKIE, maxAge: 0 });
+    expect(String(out.headers["set-cookie"])).not.toContain("Secure");
+    expect((await post("/api/auth/refresh", { origin, cookie: cookieValue(r)! })).statusCode).toBe(401);
+    expect((await get("/api/me", (r.json() as { accessToken: string }).accessToken)).statusCode).toBe(401);
+  });
+
+  it("an http-named cookie is ignored on https and the https-named one is ignored on http", async () => {
+    const { post, addUser, cookieValue } = await createAuthApp();
+    await addUser("alice");
+    const httpLogin = await post("/api/auth/login", { body: { username: "alice", password: PASSWORD }, origin: "http://10.0.0.5:3000" });
+    const httpsLogin = await post("/api/auth/login", { body: { username: "alice", password: PASSWORD }, origin: "https://nomi.example.com" });
+    const httpTok = cookieValue(httpLogin)!;
+    const httpsTok = cookieValue(httpsLogin)!;
+    const https = { origin: "https://nomi.example.com" };
+    const http = { origin: "http://10.0.0.5:3000" };
+    // planted over http, replayed on https under either name
+    expect((await post("/api/auth/refresh", { ...https, cookie: httpTok, cookieName: HTTP_COOKIE })).statusCode).toBe(401);
+    expect((await post("/api/auth/refresh", { ...https, cookie: httpTok, cookieName: HTTPS_COOKIE })).statusCode).toBe(200);
+    // https cookie under its own name sent to an http origin is not read
+    expect((await post("/api/auth/refresh", { ...http, cookie: httpsTok, cookieName: HTTPS_COOKIE })).statusCode).toBe(401);
+    // logout on https ignores the http cookie and does not revoke that session
+    await post("/api/auth/logout", { ...https, cookie: httpTok, cookieName: HTTP_COOKIE });
+    expect((await post("/api/auth/refresh", { ...http, cookie: httpTok })).statusCode).toBe(200);
+  });
+
+  it("failed refresh clears the variant of the request scheme", async () => {
+    const { post } = await createAuthApp();
+    const h = await post("/api/auth/refresh", { origin: "http://10.0.0.5:3000", cookie: "x.1.bad" });
+    expect(h.statusCode).toBe(401);
+    expect(h.cookies[0]).toMatchObject({ name: HTTP_COOKIE, maxAge: 0 });
+    const s = await post("/api/auth/refresh", { origin: "https://nomi.example.com", cookie: "x.1.bad" });
+    expect(s.cookies[0]).toMatchObject({ name: HTTPS_COOKIE, maxAge: 0, secure: true });
+  });
+
+  it("revoking the current session clears the cookie of its scheme", async () => {
+    const { app, addUser, login, get } = await createAuthApp();
+    await addUser("alice");
+    const { token } = await login("alice");
+    const sid = (await get("/api/auth/sessions", token)).json().sessions[0].id as string;
+    for (const [origin, name] of [["https://nomi.example.com", HTTPS_COOKIE], ["http://10.0.0.5:3000", HTTP_COOKIE]] as const) {
+      const l = await login("alice");
+      const id = (await get("/api/auth/sessions", l.token)).json().sessions.find((x: { current: boolean }) => x.current).id as string;
+      const del = await app.inject({
+        method: "DELETE",
+        url: `/api/auth/sessions/${id}`,
+        headers: { authorization: `Bearer ${l.token}`, origin, host: new URL(origin).host },
+      });
+      expect(del.statusCode).toBe(204);
+      expect(del.cookies[0]).toMatchObject({ name, maxAge: 0 });
+    }
+    expect(sid).toBeTruthy();
   });
 });
 
