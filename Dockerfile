@@ -6,7 +6,7 @@ ARG NODE_IMAGE=node:22-bookworm-slim
 # ---- build: full dependency set, compiles shared, server and web ----
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
@@ -21,7 +21,7 @@ RUN npm run build
 # is needed. If a future version stops doing that, add python3 make g++ to this stage only (it is not the final image).
 FROM ${NODE_IMAGE} AS prod-deps
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
