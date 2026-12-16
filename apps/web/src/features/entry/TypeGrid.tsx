@@ -39,7 +39,7 @@ export function TypeGrid({
               "flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 leading-none",
               "border-[color-mix(in_srgb,var(--tile)_50%,transparent)]",
               selected
-                ? "bg-[color-mix(in_srgb,var(--tile)_55%,var(--surface))] outline-[3px] -outline-offset-1 outline-fg"
+                ? "bg-[color-mix(in_srgb,var(--tile)_55%,var(--surface))] outline-[3px] -outline-offset-[3px] outline-fg"
                 : "bg-[color-mix(in_srgb,var(--tile)_18%,var(--surface))]",
             )}
           >

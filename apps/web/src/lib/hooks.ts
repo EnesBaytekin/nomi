@@ -64,6 +64,16 @@ export function useCatalog(userId: string): { catalog: Catalog | null; loading: 
   return { catalog, loading: !catalog && (cached.isPending || live.isPending), error: !catalog && live.isError };
 }
 
+/** Current time in ms, refreshed on an interval (render code must not call Date.now() itself). */
+export function useNow(intervalMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
 /** Today's date in the user's timezone, refreshed every 30 s so it rolls over at midnight. */
 export function useToday(timeZone: string): string {
   const [now, setNow] = useState(() => Date.now());

@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { MONEY_ERROR_MESSAGES, formatKurus, type User } from "@nomi/shared";
+import { MONEY_ERROR_MESSAGES, formatKurus, localDateForInstant, type User } from "@nomi/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { amountMinorOf, applyKey, formatAmountText, keyboardToKeypad, type KeypadKey } from "../../lib/amountInput";
 import { errorMessage } from "../../lib/errors";
-import { useCatalog, useOutboxItems, useToday, useTodayExpenses } from "../../lib/hooks";
+import { FUTURE_TOLERANCE_MS, describeMoment } from "../../lib/localTime";
+import { useCatalog, useNow, useOutboxItems, useToday, useTodayExpenses } from "../../lib/hooks";
 import { enqueueCreate, undoExpense } from "../../lib/outbox";
 import { sync } from "../../lib/sync";
 import { computeTodayTotal } from "../../lib/todayTotal";
@@ -11,11 +12,15 @@ import { ui } from "../../lib/uiState";
 import { Button, Notice, Spinner } from "../../ui";
 import { OutboxDialog } from "../outbox/OutboxDialog";
 import { Keypad } from "./Keypad";
+import { MomentDialog } from "./MomentDialog";
+import { NoteDialog } from "./NoteDialog";
 import { TypeGrid } from "./TypeGrid";
 
 interface Saved {
   expenseId: string;
   label: string;
+  /** Set when the expense is not for today: the toast then names the date instead of today's total. */
+  when: string | null;
 }
 
 const TOAST_MS = 8000;
@@ -38,9 +43,15 @@ export function EntryScreen({ user }: { user: User }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [outboxOpen, setOutboxOpen] = useState(false);
+  /** Chosen moment (UTC ms) or null = now. Resets after every save. */
+  const [customAt, setCustomAt] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const [momentOpen, setMomentOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
   const busy = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const now = useNow();
   const today = useToday(user.timezone);
   const server = useTodayExpenses(user.id, today);
   const outbox = useOutboxItems(user.id);
@@ -83,17 +94,31 @@ export function EntryScreen({ user }: { user: User }) {
       setHint("Bir tür seçin.");
       return;
     }
+    const nowMs = Date.now();
+    if (customAt !== null && customAt > nowMs + FUTURE_TOLERANCE_MS) {
+      setHint("Gelecekteki bir zaman seçilemez.");
+      return;
+    }
+    // Within the tolerance a "future" time is just clock drift: never store an instant ahead of now.
+    const occurredAt = customAt === null ? nowMs : Math.min(customAt, nowMs);
     busy.current = true;
     try {
       const id = newId();
       // Write first: the item is durable in IndexedDB before any request is made.
-      await enqueueCreate(user.id, { id, typeId, amountMinor: minor, occurredAt: Date.now() });
+      await enqueueCreate(user.id, { id, typeId, amountMinor: minor, occurredAt, ...(note ? { note } : {}) });
       const typeName = types.find((t) => t.id === typeId)?.name ?? "";
       setAmountText("");
       setTypeId(null);
       setHint(null);
       setSaveError(null);
-      setSaved({ expenseId: id, label: `${formatKurus(minor)} · ${typeName}` });
+      const notToday = localDateForInstant(occurredAt, user.timezone) !== localDateForInstant(nowMs, user.timezone);
+      setSaved({
+        expenseId: id,
+        label: `${formatKurus(minor)} · ${typeName}`,
+        when: notToday ? describeMoment(occurredAt, nowMs, user.timezone) : null,
+      });
+      setCustomAt(null);
+      setNote("");
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = setTimeout(() => setSaved(null), TOAST_MS);
       void sync.flush();
@@ -102,7 +127,7 @@ export function EntryScreen({ user }: { user: User }) {
     } finally {
       busy.current = false;
     }
-  }, [amountText, typeId, types, user.id]);
+  }, [amountText, typeId, types, user.id, user.timezone, customAt, note]);
 
   const undo = useCallback(async () => {
     const s = saved;
@@ -151,9 +176,13 @@ export function EntryScreen({ user }: { user: User }) {
       <div className="flex min-h-11 items-center justify-between gap-2" aria-live="polite">
         {saved ? (
           <>
-            <p className="min-w-0 truncate text-sm">
+            <p className="line-clamp-2 min-w-0 text-sm leading-tight">
               <span className="font-semibold text-accent">Kaydedildi</span> · {saved.label}
-              {total !== null && <span className="text-muted"> · Bugün {formatKurus(total)}</span>}
+              {saved.when ? (
+                <span className="text-muted"> · {saved.when}</span>
+              ) : (
+                total !== null && <span className="text-muted"> · Bugün {formatKurus(total)}</span>
+              )}
             </p>
             <Button variant="ghost" className="shrink-0 !px-3 font-semibold" onClick={() => void undo()}>
               Geri al
@@ -161,9 +190,15 @@ export function EntryScreen({ user }: { user: User }) {
           </>
         ) : (
           <>
-            <p className="text-sm text-muted">
-              Bugün <span className="tabular text-base font-semibold text-fg">{totalText}</span>
-            </p>
+            {message ? (
+              <p role="alert" className="min-w-0 truncate text-sm font-medium text-danger">
+                {message}
+              </p>
+            ) : (
+              <p className="min-w-0 truncate text-sm text-muted">
+                Bugün <span className="tabular text-base font-semibold text-fg">{totalText}</span>
+              </p>
+            )}
             {unsent > 0 && (
               <button
                 type="button"
@@ -180,7 +215,7 @@ export function EntryScreen({ user }: { user: User }) {
         )}
       </div>
 
-      <div className="flex h-[60px] flex-col items-center justify-center" aria-label="Tutar">
+      <div className="flex h-[48px] items-center justify-center" aria-label="Tutar">
         <output
           data-testid="amount"
           className={`tabular text-5xl leading-none font-bold ${amountText === "" ? "text-muted/60" : ""}`}
@@ -188,9 +223,30 @@ export function EntryScreen({ user }: { user: User }) {
           <span className="mr-1 text-3xl font-medium text-muted">₺</span>
           {formatAmountText(amountText)}
         </output>
-        <p className={`mt-1 h-4 text-xs ${message ? "text-danger" : "text-transparent"}`} role={message ? "alert" : undefined}>
-          {message ?? "."}
-        </p>
+      </div>
+
+      {/* Optional details stay one tap away and never push the main flow around. */}
+      <div className="flex h-8 shrink-0 items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={() => setMomentOpen(true)}
+          aria-label={customAt === null ? "Zaman: şimdi. Değiştir" : `Zaman: ${describeMoment(customAt, now, user.timezone)}. Değiştir`}
+          className={`h-8 rounded-full border px-3 text-sm font-medium ${
+            customAt === null ? "border-border text-muted" : "border-accent bg-accent/15 text-accent"
+          }`}
+        >
+          {customAt === null ? "Şimdi" : describeMoment(customAt, now, user.timezone)}
+        </button>
+        <button
+          type="button"
+          onClick={() => setNoteOpen(true)}
+          aria-label={note ? "Notu düzenle" : "Not ekle"}
+          className={`h-8 rounded-full border px-3 text-sm font-medium ${
+            note ? "border-accent bg-accent/15 text-accent" : "border-border text-muted"
+          }`}
+        >
+          {note ? "Not ✓" : "Not"}
+        </button>
       </div>
 
       <Keypad onKey={press} />
@@ -232,6 +288,25 @@ export function EntryScreen({ user }: { user: User }) {
         Harcama ekle
       </Button>
 
+      <MomentDialog
+        open={momentOpen}
+        onClose={() => setMomentOpen(false)}
+        timeZone={user.timezone}
+        value={customAt}
+        onApply={(v) => {
+          setCustomAt(v);
+          setMomentOpen(false);
+        }}
+      />
+      <NoteDialog
+        open={noteOpen}
+        onClose={() => setNoteOpen(false)}
+        value={note}
+        onApply={(v) => {
+          setNote(v);
+          setNoteOpen(false);
+        }}
+      />
       <OutboxDialog open={outboxOpen} onClose={() => setOutboxOpen(false)} userId={user.id} items={outbox} types={types} />
     </div>
   );

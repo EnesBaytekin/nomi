@@ -7,7 +7,7 @@ import {
   type User,
 } from "@nomi/shared";
 import type { z } from "zod";
-import { ApiError } from "./errors";
+import { ApiError, WrongUserError } from "./errors";
 import { withLock, type LockManagerLike } from "./locks";
 
 /** ok = new access token; unauthenticated = definitive 401; unavailable = network, 5xx or anything else. */
@@ -28,6 +28,12 @@ export interface RequestOptions<S extends z.ZodType | undefined = undefined> {
   signal?: AbortSignal;
   /** Do not attach the bearer token or react to 401 (login, refresh, logout). */
   anonymous?: boolean;
+  /**
+   * Bind the request to this user. The bearer token is only attached while it belongs to that user,
+   * checked synchronously right before every send (including the retry after a refresh); otherwise
+   * nothing is sent and `WrongUserError` is thrown.
+   */
+  expectUserId?: string;
 }
 
 export interface AuthClientDeps {
@@ -69,6 +75,8 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
   const storage = deps.storage === undefined ? (typeof localStorage !== "undefined" ? localStorage : null) : deps.storage;
 
   let token: string | null = null;
+  /** Owner of `token`; always set together with it. */
+  let tokenUserId: string | null = null;
   let expiresAt = 0;
   let state: AuthState = { status: "loading", user: null, hasToken: false, refreshForbidden: false };
   let refreshInflight: Promise<RefreshOutcome> | null = null;
@@ -91,6 +99,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
 
   function clearSession(definitive: boolean) {
     token = null;
+    tokenUserId = null;
     expiresAt = 0;
     signedOut = definitive;
     if (definitive) {
@@ -105,6 +114,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
 
   function accept(res: z.infer<typeof AuthTokenResponseSchema>) {
     token = res.accessToken;
+    tokenUserId = res.user.id;
     expiresAt = now() + res.expiresIn * 1000;
     saveUser(res.user);
     signedOut = false;
@@ -201,10 +211,20 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     }
   }
 
-  async function ensureToken(): Promise<string> {
-    if (tokenFresh()) return token as string;
+  /** Synchronous: the current token, but only if it belongs to `expect` (when given). */
+  function bearerFor(expect: string | undefined): string {
+    if (token === null) throw new ApiError(0, null, "Sunucuya ulaşılamıyor.");
+    if (expect !== undefined && tokenUserId !== expect) throw new WrongUserError();
+    return token;
+  }
+
+  async function ensureToken(expect: string | undefined): Promise<void> {
+    if (tokenFresh()) {
+      bearerFor(expect);
+      return;
+    }
     const outcome = await refresh();
-    if (outcome === "ok" && token) return token;
+    if (outcome === "ok" && token) return;
     if (outcome === "unauthenticated") throw new ApiError(401, "UNAUTHENTICATED", ERROR_MESSAGES.UNAUTHENTICATED);
     throw new ApiError(0, null, "Sunucuya ulaşılamıyor.");
   }
@@ -219,7 +239,9 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     if (opts.anonymous) {
       res = await send(method, path, opts, null);
     } else {
-      const used = await ensureToken();
+      await ensureToken(opts.expectUserId);
+      // No await between this check and the fetch call inside send(): the token cannot change in between.
+      const used = bearerFor(opts.expectUserId);
       res = await send(method, path, opts, used);
       // Only an expired/invalid access token (UNAUTHENTICATED) is worth a refresh. A 401 with any other
       // code (INVALID_CREDENTIALS on password change) is a normal error: no refresh, no retry, no logout.
@@ -230,8 +252,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
           if (outcome === "unauthenticated") throw new ApiError(401, "UNAUTHENTICATED", ERROR_MESSAGES.UNAUTHENTICATED);
           if (outcome === "unavailable") throw new ApiError(0, null, "Sunucuya ulaşılamıyor.");
         }
-        if (!token) throw new ApiError(0, null, "Sunucuya ulaşılamıyor.");
-        res = await send(method, path, opts, token);
+        res = await send(method, path, opts, bearerFor(opts.expectUserId));
       }
     }
     if (!res.ok) throw await parseError(res);
@@ -257,6 +278,13 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
       return () => void listeners.delete(fn);
     },
     getToken: () => token,
+
+    /** Replace the signed-in profile after the user edited it (e.g. timezone). */
+    setUser(user: User) {
+      if (state.user?.id !== user.id) return;
+      saveUser(user);
+      setState({ user });
+    },
     isTokenFresh: tokenFresh,
     refresh,
 

@@ -125,6 +125,10 @@ export async function claimNext(userId: string): Promise<OutboxItem | null> {
   });
 }
 
+/** The request was never sent (wrong account): the item is as untouched as before the claim. */
+export const releaseItem = (seq: number) =>
+  patchItem(seq, (i) => ({ ...i, attempted: false, attempts: Math.max(0, i.attempts - 1) }));
+
 export async function completeItem(seq: number): Promise<void> {
   await inTx([STORE_OUTBOX], "readwrite", (tx) => req(tx.objectStore(STORE_OUTBOX).delete(seq)));
   notify();

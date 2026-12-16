@@ -1,11 +1,12 @@
 import { ERROR_MESSAGES, ExpenseSchema, type Expense } from "@nomi/shared";
-import { ApiError } from "./errors";
+import { ApiError, WrongUserError } from "./errors";
 import { withLock, type LockManagerLike } from "./locks";
 import {
   claimNext,
   completeItem,
   markFailed,
   recordRetryable,
+  releaseItem,
   type OutboxFailure,
   type OutboxItem,
 } from "./outbox";
@@ -19,9 +20,13 @@ export function isRetryable(err: unknown): boolean {
   return s === 0 || s >= 500 || s === 429 || s === 408 || s === 401 || s === 403;
 }
 
+/** Every call is bound to the outbox owner: the client must refuse to send with another account's token. */
+export interface BoundRequest {
+  expectUserId: string;
+}
 export interface FlushClient {
-  post(path: string, body?: unknown): Promise<unknown>;
-  delete(path: string): Promise<unknown>;
+  post(path: string, body: unknown, opts: BoundRequest): Promise<unknown>;
+  delete(path: string, opts: BoundRequest): Promise<unknown>;
 }
 
 export interface FlushResult {
@@ -32,6 +37,8 @@ export interface FlushResult {
   failedPermanently: number;
   /** A retryable failure stopped the run. */
   blocked: boolean;
+  /** The signed-in account is no longer this user; the run stopped without sending anything more. */
+  wrongUser: boolean;
   retryAfterSeconds: number | null;
 }
 
@@ -47,12 +54,13 @@ function failureOf(err: unknown): OutboxFailure {
 }
 
 async function sendItem(client: FlushClient, item: OutboxItem): Promise<Expense | null> {
+  const bound: BoundRequest = { expectUserId: item.userId };
   if (item.kind === "create") {
-    const body = await client.post("/api/expenses", item.payload);
+    const body = await client.post("/api/expenses", item.payload, bound);
     const parsed = ExpenseSchema.safeParse(body);
     return parsed.success ? parsed.data : null;
   }
-  await client.delete(`/api/expenses/${encodeURIComponent(item.expenseId)}`);
+  await client.delete(`/api/expenses/${encodeURIComponent(item.expenseId)}`, bound);
   return null;
 }
 
@@ -75,6 +83,7 @@ export function flushOutbox(
         sent: 0,
         failedPermanently: 0,
         blocked: false,
+        wrongUser: false,
         retryAfterSeconds: null,
       };
       for (;;) {
@@ -87,6 +96,12 @@ export function flushOutbox(
           if (expense) result.created.push(expense);
           if (item.kind === "delete") result.deletedIds.push(item.expenseId);
         } catch (err) {
+          if (err instanceof WrongUserError) {
+            // Never reached the server: keep the item exactly as it was (no failure, no 404 handling).
+            await releaseItem(item.seq);
+            result.wrongUser = true;
+            break;
+          }
           if (item.kind === "delete" && err instanceof ApiError && err.status === 404) {
             await completeItem(item.seq);
             result.deletedIds.push(item.expenseId);

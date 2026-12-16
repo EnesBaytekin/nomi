@@ -65,7 +65,7 @@ export function Shell({ user }: { user: User }) {
         <UpdateBanner />
         <nav
           aria-label="Ana gezinme"
-          className="flex h-14 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] box-content md:h-full md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
+          className="flex h-14 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] box-content md:box-border md:h-full md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
         >
           <p className="hidden px-3 py-2 text-xl font-bold md:block">nomi</p>
           {items.map((it) => (
