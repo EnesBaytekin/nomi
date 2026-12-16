@@ -1,0 +1,15 @@
+node_modules/
+dist/
+data/
+secrets/
+.secrets/
+.env
+.env.*
+*.db
+*.db-*
+*.db.*
+*.sqlite*
+*.tsbuildinfo
+coverage/
+.DS_Store
+!.env.example
