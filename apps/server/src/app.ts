@@ -12,6 +12,7 @@ import type { Db } from "./db/connection.js";
 import { AppError } from "./errors.js";
 import { zodDetails } from "./http/validate.js";
 import { registerRoutes } from "./routes/index.js";
+import { registerWebApp } from "./static.js";
 
 /** Shared dependencies, reachable in every route module as `app.nomi`. */
 export interface AppDeps {
@@ -90,6 +91,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   await app.register(registerRoutes, { prefix: "/api" });
+  await registerWebApp(app, config);
   return app;
 }
 

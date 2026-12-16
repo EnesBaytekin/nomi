@@ -1,5 +1,6 @@
 import { buildApp } from "./app.js";
 import { createAuthenticator } from "./auth/authenticator.js";
+import { resolveBackupConfig, startBackupScheduler } from "./backup/index.js";
 import { systemClock } from "./clock.js";
 import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/connection.js";
@@ -17,8 +18,14 @@ async function main(): Promise<void> {
     authenticate: createAuthenticator({ config, db: handle.db, clock: systemClock }),
   });
 
+  const backup = resolveBackupConfig(process.env, config);
+  const scheduler = backup.enabled
+    ? startBackupScheduler({ sqlite: handle.sqlite, key: config.dbKey, dir: backup.dir, clock: systemClock, log: app.log })
+    : null;
+
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "shutting down");
+    scheduler?.stop();
     await app.close();
     handle.close();
     process.exit(0);

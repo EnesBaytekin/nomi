@@ -1,0 +1,9 @@
+#!/bin/sh
+# `nomi` command inside the image.
+#   nomi backup [list] | nomi restore <file> --yes   -> backup-cli.js
+#   nomi user ...                                    -> cli.js (user management)
+set -e
+case "${1:-}" in
+  backup|restore) exec node /app/apps/server/dist/backup-cli.js "$@" ;;
+  *) exec node /app/apps/server/dist/cli.js "$@" ;;
+esac
