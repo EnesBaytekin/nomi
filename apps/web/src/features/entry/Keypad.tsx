@@ -16,10 +16,10 @@ const KEYS: { key: KeypadKey; label: string; aria?: string }[] = [
   { key: "backspace", label: "⌫", aria: "Sil" },
 ];
 
-/** 3x4 in-app keypad. Rows share the available height (min 44px each, see EntryScreen). */
-export function Keypad({ onKey }: { onKey: (key: KeypadKey) => void }) {
+/** 3x4 in-app keypad. Rows share the height they are given (min 48px each), see EntryScreen. */
+export function Keypad({ onKey, className }: { onKey: (key: KeypadKey) => void; className?: string }) {
   return (
-    <div className="grid min-h-[194px] flex-[4] grid-cols-3 auto-rows-fr gap-1.5" role="group" aria-label="Tuş takımı">
+    <div className={cx("grid grid-cols-3 auto-rows-fr gap-1.5", className)} role="group" aria-label="Tuş takımı">
       {KEYS.map((k) => (
         <button
           key={k.key}

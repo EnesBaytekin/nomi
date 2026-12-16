@@ -91,10 +91,10 @@ Investment is reported separately and excluded from spending totals. Income cate
 
 ## Entry and offline
 
-- `/` is the entry screen: amount, in-app keypad with comma, all active types as a 4-column tile grid, `Harcama ekle` (a `Gider`/`Gelir` choice sets the entry's direction). Flow: amount, tap type, tap button.
+- `/` is the entry screen, mobile first. Top to bottom: status/toast row, amount, one row with a `Gider | Gelir` switch plus the `Şimdi` and `Not` chips, then the working area, then a full-width submit button (`Gider ekle` / `Gelir ekle`). The working area is two columns: the keypad on the left (about 55% wide, pinned to the bottom) and one tall vertically scrolling column of type buttons on the right (48px+ rows with icon and full name, coloured by category, a fade at the bottom shows there is more). Flow: amount, tap type, tap button. Fits 360x640 without page scrolling. Desktop: centred panel, digit keys and Enter work.
+- Direction decides which types are listed. `Gider`: spending and investment types in the user's order, income-kind types hidden. `Gelir`: income-kind types first, then a small `İade` heading and the other types (an income on a spending type is a refund). A selection survives a switch only if that type is still listed. In `Gelir` mode the amount, toast and button carry a `+` and green colour. After saving the direction returns to `Gider`. An expense never goes on an income-kind type: the entry screen, the outbox dialog (changing a rejected item's type) and the history editor all filter by the same rule (`lib/entryTypes.ts`).
 - Fixed user-defined type order, nothing preselected, no search or dropdown. Time defaults to now (`Şimdi` chip); note optional and collapsed.
-- After saving: clear the form, show a `Geri al` toast and today's total.
-- Fits 360x640 without scrolling. Desktop: centred panel, digit keys and Enter work.
+- After saving: clear the form, show a `Geri al` toast and today's total. Today's total (`lib/todayTotal.ts`) is net spending: expenses minus refunds on spending-kind types, unsent creates included, investment and income-kind types excluded, a missing direction means expense, and a type missing from the catalog counts as spending. It can be negative.
 - Outbox: write to IndexedDB first, then send. Flush on open, on `online`, after refresh. Same UUID and payload returns the existing row; a different payload returns 409. The payload includes `direction`; a missing `direction` means `expense`, so outbox items stored before this release replay unchanged.
 - Undo removes an unsent item; if a send was attempted, queue a DELETE after the create.
 - Outbox items are tagged by user, survive session expiry, and logout warns if any are unsent.
@@ -133,7 +133,9 @@ Bottom navigation: Giriş, Geçmiş, İstatistik, Ayarlar.
 1. Özet: today, this week, this month, change from last month, daily bars, top areas.
 2. Karşılaştır: up to 5 types or categories, day/week/month, ranked increases and decreases.
 3. Maaşım nereye gitti: salary plus extra income split into spending by category, investment and remainder. Handles overspending, missing salary and negative (refund) categories.
-4. Geçmiş (its own screen at `/gecmis`, replacing the former Harcamalar tab): entries of both directions with date and time, grouped by day, filterable and editable. Expenses show `−₺…`, income `+₺…` (green; the sign never relies on colour alone); income on a spending type is labelled `iade`. Old `/istatistik?sekme=harcamalar&...` URLs redirect to it keeping their filters.
+4. Geçmiş (its own screen at `/gecmis`, replacing the former Harcamalar tab; code in `features/history`): all entries of both directions, newest first, grouped by day, with all dates shown by default and a `Daha fazla yükle` page button. Each day header shows the day net per kind where non-zero (`Gider`, `Gelir`, `Yatırım`, as money effect), and says the total is not complete yet while the day continues on an unloaded page. Unsent outbox items appear in the list marked `gönderilmedi` (not duplicated once sent; entries with a queued delete are hidden). Filters are collapsed by default and live in the URL: `bas`, `bit` (dates), `yon` (`gider`|`gelir`), `kat`, `tur` (comma separated ids); statistics screens link here with them. Entries are editable (including direction) and deletable; any change refreshes statistics, bounds, today and history queries. Expenses show `−₺…`, income `+₺…` (green; the sign never relies on colour alone); income on a spending type is labelled `iade`. Old `/istatistik?sekme=harcamalar&...` URLs redirect to it keeping their filters.
+
+Cached data of an older shape (IndexedDB catalog without a valid category kind) is validated on load and dropped, so the server copy replaces it instead of breaking the screen.
 
 ## Deployment and releases
 

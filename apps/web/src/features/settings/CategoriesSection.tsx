@@ -8,6 +8,11 @@ import { DialogActions, IconButton, MoveButtons, SectionCard, moved } from "./co
 
 const COLORS = ["#e76f51", "#f4a261", "#e9c46a", "#2a9d8f", "#4cc9f0", "#4361ee", "#7b2cbf", "#d63384", "#8d99ae", "#6a994e"];
 const KIND_LABEL: Record<CategoryKind, string> = { spending: "Harcama", investment: "Yatırım", income: "Gelir" };
+const KIND_HELP: Record<CategoryKind, string> = {
+  spending: "Harcama kategorileri gider olarak sayılır; bu türlere girilen gelir (iade) gideri azaltır.",
+  investment: "Yatırım kategorileri (altın, borsa gibi) harcama toplamlarına ve karşılaştırmalara dahil edilmez; ayrı raporlanır.",
+  income: "Gelir kategorileri (ek gelir gibi) harcama ve yatırımdan ayrı raporlanır; yalnızca gelir girilir.",
+};
 
 type Editing = { mode: "create" } | { mode: "edit"; category: Category } | null;
 
@@ -211,11 +216,17 @@ function CategoryForm({
           options={[
             { value: "spending", label: "Harcama" },
             { value: "investment", label: "Yatırım" },
+            { value: "income", label: "Gelir" },
           ]}
         />
-        <p className="text-sm text-muted">
-          Yatırım kategorileri (altın, borsa gibi) harcama toplamlarına ve karşılaştırmalara dahil edilmez; ayrı raporlanır.
-        </p>
+        <p className="text-sm text-muted">{KIND_HELP[kind]}</p>
+        {category && kind !== category.kind && (
+          <Notice tone="warn">
+            Dikkat: “{category.name}” kategorisindeki geçmiş kayıtlar da yeni türe göre sayılır. {KIND_LABEL[category.kind]}{" "}
+            → {KIND_LABEL[kind]} değişince geçmiş ayların toplamları, karşılaştırmalar ve “Maaşım nereye gitti” sonuçları değişir.
+            {kind === "income" && " Gelir kategorilerinde giderler girilemez; gelir ekranında bu kategori ilk sırada görünür."}
+          </Notice>
+        )}
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}

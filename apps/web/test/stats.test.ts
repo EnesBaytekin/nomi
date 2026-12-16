@@ -1,4 +1,4 @@
-import type { CompareItem, Expense, SalaryResponse } from "@nomi/shared";
+import type { CompareItem, SalaryResponse } from "@nomi/shared";
 import { describe, expect, it } from "vitest";
 import { averageLabel, comparedPeriodText, rankItems } from "../src/features/stats/compare";
 import {
@@ -12,7 +12,6 @@ import {
   monthLabel,
   niceTicks,
 } from "../src/features/stats/format";
-import { groupByDay } from "../src/features/stats/groupExpenses";
 import { allowedBuckets, partialBuckets, rangeForPreset, tickInterval } from "../src/features/stats/periods";
 import { buildSalaryView } from "../src/features/stats/salary";
 import { addSelected, removeSelected } from "../src/features/stats/seriesColors";
@@ -156,35 +155,6 @@ describe("series selection", () => {
     s = addSelected(addSelected(s, "e"), "f");
     expect(s).toHaveLength(5);
     expect(addSelected(s, "g")).toHaveLength(5);
-  });
-});
-
-describe("groupByDay", () => {
-  const e = (id: string, date: string, amount: number, typeId = "t"): Expense => ({
-    id,
-    typeId,
-    amountMinor: amount,
-    direction: "expense",
-    occurredAt: 0,
-    localDate: date,
-    note: null,
-    createdAt: 0,
-    updatedAt: 0,
-  });
-  const list = [e("1", "2026-12-16", 100), e("2", "2026-12-16", 5000, "inv"), e("3", "2026-12-15", 300), e("4", "2026-12-15", 50)];
-  it("totals per day and keeps investment apart", () => {
-    const g = groupByDay(list, (x) => x.typeId === "inv", false);
-    expect(g.map((x) => [x.date, x.spendingMinor, x.investmentMinor, x.complete])).toEqual([
-      ["2026-12-16", 100, 5000, true],
-      ["2026-12-15", 350, 0, true],
-    ]);
-  });
-  it("marks the last day incomplete while more pages exist", () => {
-    const g = groupByDay(list, () => false, true);
-    expect(g.map((x) => x.complete)).toEqual([true, false]);
-  });
-  it("handles an empty list", () => {
-    expect(groupByDay([], () => false, true)).toEqual([]);
   });
 });
 

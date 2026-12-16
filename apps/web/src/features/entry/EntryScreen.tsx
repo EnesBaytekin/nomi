@@ -1,24 +1,28 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { MONEY_ERROR_MESSAGES, formatKurus, localDateForInstant, type User } from "@nomi/shared";
+import { MONEY_ERROR_MESSAGES, formatKurus, localDateForInstant, type Direction, type User } from "@nomi/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { amountMinorOf, applyKey, formatAmountText, keyboardToKeypad, type KeypadKey } from "../../lib/amountInput";
 import { errorMessage } from "../../lib/errors";
+import { kindOfType, typesForDirection, visibleTypeIds } from "../../lib/entryTypes";
 import { FUTURE_TOLERANCE_MS, describeMoment } from "../../lib/localTime";
 import { useCatalog, useNow, useOutboxItems, useToday, useTodayExpenses } from "../../lib/hooks";
 import { enqueueCreate, undoExpense } from "../../lib/outbox";
+import { netEffectKurus, signedKurus } from "../../lib/signed";
 import { sync } from "../../lib/sync";
 import { computeTodayTotal } from "../../lib/todayTotal";
 import { ui } from "../../lib/uiState";
 import { Button, Notice, Spinner } from "../../ui";
 import { OutboxDialog } from "../outbox/OutboxDialog";
+import { DirectionSwitch } from "./DirectionSwitch";
 import { Keypad } from "./Keypad";
 import { MomentDialog } from "./MomentDialog";
 import { NoteDialog } from "./NoteDialog";
-import { TypeGrid } from "./TypeGrid";
+import { TypeList } from "./TypeList";
 
 interface Saved {
   expenseId: string;
   label: string;
+  direction: Direction;
   /** Set when the expense is not for today: the toast then names the date instead of today's total. */
   when: string | null;
 }
@@ -39,6 +43,7 @@ export function EntryScreen({ user }: { user: User }) {
   const { catalog, loading, error } = useCatalog(user.id);
   const [amountText, setAmountText] = useState("");
   const [pickedTypeId, setTypeId] = useState<string | null>(null);
+  const [direction, setDirection] = useState<Direction>("expense");
   const [hint, setHint] = useState<string | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -55,14 +60,19 @@ export function EntryScreen({ user }: { user: User }) {
   const today = useToday(user.timezone);
   const server = useTodayExpenses(user.id, today);
   const outbox = useOutboxItems(user.id);
+  const types = useMemo(() => catalog?.types ?? [], [catalog]);
+  const categories = useMemo(() => catalog?.categories ?? [], [catalog]);
   const total = useMemo(
-    () => (server.data ? computeTodayTotal(server.data, outbox, today, user.timezone) : null),
-    [server.data, outbox, today, user.timezone],
+    () =>
+      server.data
+        ? computeTodayTotal(server.data, outbox, today, user.timezone, (id) => kindOfType(id, types, categories))
+        : null,
+    [server.data, outbox, today, user.timezone, types, categories],
   );
 
-  const types = useMemo(() => catalog?.types ?? [], [catalog]);
-  // A type that disappeared (archived elsewhere) can no longer be selected.
-  const typeId = pickedTypeId && types.some((t) => t.id === pickedTypeId) ? pickedTypeId : null;
+  const sections = useMemo(() => typesForDirection(types, categories, direction), [types, categories, direction]);
+  // A type that disappeared (archived elsewhere) or is hidden in this direction can no longer be selected.
+  const typeId = pickedTypeId && visibleTypeIds(sections).has(pickedTypeId) ? pickedTypeId : null;
   const amountMinor = amountMinorOf(amountText);
   const canSubmit = amountMinor !== null && typeId !== null;
 
@@ -105,16 +115,18 @@ export function EntryScreen({ user }: { user: User }) {
     try {
       const id = newId();
       // Write first: the item is durable in IndexedDB before any request is made.
-      await enqueueCreate(user.id, { id, typeId, amountMinor: minor, occurredAt, ...(note ? { note } : {}) });
+      await enqueueCreate(user.id, { id, typeId, amountMinor: minor, direction, occurredAt, ...(note ? { note } : {}) });
       const typeName = types.find((t) => t.id === typeId)?.name ?? "";
       setAmountText("");
       setTypeId(null);
+      setDirection("expense");
       setHint(null);
       setSaveError(null);
       const notToday = localDateForInstant(occurredAt, user.timezone) !== localDateForInstant(nowMs, user.timezone);
       setSaved({
         expenseId: id,
-        label: `${formatKurus(minor)} · ${typeName}`,
+        label: `${direction === "income" ? signedKurus("income", minor) : formatKurus(minor)} · ${typeName}`,
+        direction,
         when: notToday ? describeMoment(occurredAt, nowMs, user.timezone) : null,
       });
       setCustomAt(null);
@@ -127,7 +139,7 @@ export function EntryScreen({ user }: { user: User }) {
     } finally {
       busy.current = false;
     }
-  }, [amountText, typeId, types, user.id, user.timezone, customAt, note]);
+  }, [amountText, typeId, direction, types, user.id, user.timezone, customAt, note]);
 
   const undo = useCallback(async () => {
     const s = saved;
@@ -167,21 +179,30 @@ export function EntryScreen({ user }: { user: User }) {
 
   const unsent = outbox.length;
   const failed = outbox.filter((i) => i.state === "failed").length;
-  const totalText = total === null ? "—" : formatKurus(total);
+  const totalText = total === null ? "—" : total < 0 ? netEffectKurus(total) : formatKurus(total);
+  const income = direction === "income";
+
+  function changeDirection(next: Direction) {
+    setDirection(next);
+    setHint(null);
+    // Keep the selection only if that type is still listed in the new direction.
+    setTypeId((cur) => (cur && visibleTypeIds(typesForDirection(types, categories, next)).has(cur) ? cur : null));
+  }
   const message = hint ?? saveError;
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-md flex-col gap-1.5 overflow-y-auto px-3 py-1.5 md:my-4 md:h-[min(100%-2rem,46rem)] md:rounded-3xl md:border md:border-border md:bg-surface/60 md:p-4">
+    <div className="mx-auto flex h-full w-full max-w-2xl flex-col gap-1.5 px-3 py-1.5 md:my-4 md:h-[min(100%-2rem,48rem)] md:rounded-3xl md:border md:border-border md:bg-surface/60 md:p-4">
       {/* Status row / undo toast share one 44px row, so nothing moves or gets covered. */}
-      <div className="flex min-h-11 items-center justify-between gap-2" aria-live="polite">
+      <div className="flex min-h-11 shrink-0 items-center justify-between gap-2" aria-live="polite">
         {saved ? (
           <>
             <p className="line-clamp-2 min-w-0 text-sm leading-tight">
-              <span className="font-semibold text-accent">Kaydedildi</span> · {saved.label}
+              <span className={`font-semibold ${saved.direction === "income" ? "text-good" : "text-accent"}`}>Kaydedildi</span> ·{" "}
+              {saved.label}
               {saved.when ? (
                 <span className="text-muted"> · {saved.when}</span>
               ) : (
-                total !== null && <span className="text-muted"> · Bugün {formatKurus(total)}</span>
+                total !== null && <span className="text-muted"> · Bugün {totalText}</span>
               )}
             </p>
             <Button variant="ghost" className="shrink-0 !px-3 font-semibold" onClick={() => void undo()}>
@@ -215,23 +236,25 @@ export function EntryScreen({ user }: { user: User }) {
         )}
       </div>
 
-      <div className="flex h-[48px] items-center justify-center" aria-label="Tutar">
+      <div className="flex h-12 shrink-0 items-center justify-center" aria-label="Tutar">
         <output
           data-testid="amount"
-          className={`tabular text-5xl leading-none font-bold ${amountText === "" ? "text-muted/60" : ""}`}
+          className={`tabular text-5xl leading-none font-bold ${amountText === "" ? "text-muted/60" : ""} ${income ? "text-good" : ""}`}
         >
+          {income && <span className="mr-1 text-4xl font-semibold">+</span>}
           <span className="mr-1 text-3xl font-medium text-muted">₺</span>
           {formatAmountText(amountText)}
         </output>
       </div>
 
-      {/* Optional details stay one tap away and never push the main flow around. */}
-      <div className="flex h-8 shrink-0 items-center justify-center gap-2">
+      {/* Direction and the optional details sit in one row and never push the main flow around. */}
+      <div className="flex shrink-0 items-center gap-2">
+        <DirectionSwitch value={direction} onChange={changeDirection} />
         <button
           type="button"
           onClick={() => setMomentOpen(true)}
           aria-label={customAt === null ? "Zaman: şimdi. Değiştir" : `Zaman: ${describeMoment(customAt, now, user.timezone)}. Değiştir`}
-          className={`h-8 rounded-full border px-3 text-sm font-medium ${
+          className={`min-h-11 max-w-[40%] shrink-0 truncate rounded-full border px-3 text-sm font-medium ${
             customAt === null ? "border-border text-muted" : "border-accent bg-accent/15 text-accent"
           }`}
         >
@@ -241,7 +264,7 @@ export function EntryScreen({ user }: { user: User }) {
           type="button"
           onClick={() => setNoteOpen(true)}
           aria-label={note ? "Notu düzenle" : "Not ekle"}
-          className={`h-8 rounded-full border px-3 text-sm font-medium ${
+          className={`min-h-11 shrink-0 rounded-full border px-3 text-sm font-medium ${
             note ? "border-accent bg-accent/15 text-accent" : "border-border text-muted"
           }`}
         >
@@ -249,14 +272,12 @@ export function EntryScreen({ user }: { user: User }) {
         </button>
       </div>
 
-      <Keypad onKey={press} />
-
       {loading ? (
-        <div className="min-h-[156px] flex-[3]">
+        <div className="min-h-0 flex-1">
           <Spinner label="Türler yükleniyor" />
         </div>
       ) : error || types.length === 0 ? (
-        <div className="min-h-[156px] flex-[3]">
+        <div className="min-h-0 flex-1">
           <Notice tone={error ? "error" : "info"}>
             {error ? "Türler yüklenemedi. Bağlantı gelince yeniden denenecek." : "Henüz aktif bir tür yok."}
           </Notice>
@@ -267,25 +288,30 @@ export function EntryScreen({ user }: { user: User }) {
           )}
         </div>
       ) : (
-        <TypeGrid
-          types={types}
-          categories={catalog?.categories ?? []}
-          selectedId={typeId}
-          onSelect={(id) => {
-            setHint(null);
-            setTypeId(id);
-          }}
-        />
+        /* Left: keypad pinned to the bottom. Right: one tall scrolling column of types, free to reach higher. */
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,6fr)_minmax(0,5fr)] gap-2">
+          <div className="flex min-h-0 flex-col justify-end">
+            <Keypad onKey={press} className="h-full max-h-[26rem] min-h-[212px]" />
+          </div>
+          <TypeList
+            sections={sections}
+            selectedId={typeId}
+            onSelect={(id) => {
+              setHint(null);
+              setTypeId(id);
+            }}
+          />
+        </div>
       )}
 
       <Button
         variant="primary"
         block
-        className={`h-[52px] shrink-0 text-lg ${canSubmit ? "" : "opacity-50"}`}
+        className={`h-[52px] shrink-0 text-lg ${income ? "!bg-good !text-bg" : ""} ${canSubmit ? "" : "opacity-50"}`}
         aria-disabled={!canSubmit}
         onClick={() => void submit()}
       >
-        Harcama ekle
+        {income ? "Gelir ekle" : "Gider ekle"}
       </Button>
 
       <MomentDialog
@@ -307,7 +333,14 @@ export function EntryScreen({ user }: { user: User }) {
           setNoteOpen(false);
         }}
       />
-      <OutboxDialog open={outboxOpen} onClose={() => setOutboxOpen(false)} userId={user.id} items={outbox} types={types} />
+      <OutboxDialog
+        open={outboxOpen}
+        onClose={() => setOutboxOpen(false)}
+        userId={user.id}
+        items={outbox}
+        types={types}
+        categories={categories}
+      />
     </div>
   );
 }

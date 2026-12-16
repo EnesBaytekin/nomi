@@ -13,6 +13,11 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M12 8v8M8 12h8" />
     </svg>
   ),
+  history: (
+    <svg viewBox="0 0 24 24" className={icon} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 6h16M4 12h16M4 18h10" />
+    </svg>
+  ),
   stats: (
     <svg viewBox="0 0 24 24" className={icon} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
       <path d="M5 20V11M12 20V4M19 20v-6" />
@@ -47,7 +52,8 @@ export function Shell({ user }: { user: User }) {
   const { refreshForbidden } = useAuthState();
   const attention = outbox.some((i) => i.state === "failed") ? "danger" : outbox.length > 0 ? "warn" : null;
   const items = [
-    { to: "/", label: "Harcama", icon: ICONS.entry, end: true },
+    { to: "/", label: "Giriş", icon: ICONS.entry, end: true },
+    { to: "/gecmis", label: "Geçmiş", icon: ICONS.history },
     { to: "/istatistik", label: "İstatistik", icon: ICONS.stats },
     { to: "/ayarlar", label: "Ayarlar", icon: ICONS.settings },
   ];
@@ -84,7 +90,7 @@ export function Shell({ user }: { user: User }) {
                 {it.icon}
                 {it.to === "/" && attention && (
                   <span
-                    aria-label="Gönderilmemiş harcama var"
+                    aria-label="Gönderilmemiş kayıt var"
                     className={cx(
                       "absolute -top-0.5 -right-1 size-2.5 rounded-full",
                       attention === "danger" ? "bg-danger" : "bg-warn",
