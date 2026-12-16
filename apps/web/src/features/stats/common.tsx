@@ -26,7 +26,7 @@ export function QueryBoundary<T>({ q, children }: { q: Pick<UseQueryResult<T>, "
   return (
     <div className="flex flex-col gap-3">
       <Notice tone="error">
-        {off ? "Çevrimdışısınız. İstatistikler için internet bağlantısı gerekir." : errorMessage(q.error)}
+        {off ? "Çevrimdışısınız. Bu sayfa için internet bağlantısı gerekir." : errorMessage(q.error)}
       </Notice>
       <Button onClick={() => void q.refetch()}>Yeniden dene</Button>
     </div>

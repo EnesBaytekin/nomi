@@ -101,7 +101,7 @@ Doğru anahtar olmadan geri yükleme reddedilir.
 4. `docker compose up -d` (yeni imaj etiketiyle konteyner yeniden oluşturulur; veri volume'larda kalır).
 5. Eski imajı silmek için: `docker rmi nomi:<eski-sürüm>`
 
-Geri dönmek gerekirse eski `docker-compose.yml` ile `docker compose up -d` yeterlidir; ancak veritabanı şeması ileri taşınmış olabilir, bu durumda 1. adımdaki yedeği geri yükleyin.
+Geri dönmek gerekirse eski `docker-compose.yml` ile `docker compose up -d` yeterlidir; ancak veritabanı şeması ileri taşınmış olabilir, bu durumda 1. adımdaki yedeği geri yükleyin. Şema değiştiren sürümler (örn. 0.2.0) yükseltmeden önce kendiliğinden `pre-migrate-…` adlı şifreli bir yedek alır; `nomi backup list` ile görünür. Eski sürümü bu yedeği geri yüklemeden çalıştırmayın: gelir kayıtlarını gider sayar.
 
 ## Geliştirme
 

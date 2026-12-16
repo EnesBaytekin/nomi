@@ -342,7 +342,7 @@ export function CompareTab({ user, month, currentMonth, today, onMonth }: { user
     if (catalog.data) {
       // Investments can be charted on request but stay labelled; income is not comparable with spending.
       const charted = catalog.data.categories.filter((c) => c.kind !== "income");
-      const label = (name: string, kind: string | undefined) => (kind === "investment" ? `${name} (yatırım)` : name);
+      const label = (name: string, kind: string | undefined) => (kind === "investment" && name.toLocaleLowerCase("tr") !== "yatırım" ? `${name} (yatırım)` : name);
       if (groupBy === "category") return charted.map((c) => ({ id: c.id, name: label(c.name, c.kind), color: c.color }));
       const byId = new Map(charted.map((c) => [c.id, c]));
       return catalog.data.types.flatMap((t) => {
