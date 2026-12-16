@@ -14,7 +14,7 @@ export interface MonthSummary {
   /** Days the average is taken over: day-of-month so far for the current month, the month length otherwise. */
   daysCounted: number;
   dailyAverageMinor: number;
-  /** Highest single day of the month, or null when nothing was spent. */
+  /** Highest single day of the month, or null when no day has a positive net. */
   peak: { date: string; amountMinor: number } | null;
 }
 
@@ -26,7 +26,7 @@ function sumWhere(s: DaySeries, pred: (date: string) => boolean): number {
   return t;
 }
 
-/** Summary figures from a day-bucket series (groupBy none) that covers the month and, for the current month, this week. */
+/** Summary figures from a day-bucket series (groupBy none). Days outside the series count 0. */
 export function summarizeMonth(series: DaySeries, month: string, today: string): MonthSummary {
   const isCurrent = today.startsWith(month);
   const { year, month: m } = parseMonth(month);
@@ -47,15 +47,4 @@ export function summarizeMonth(series: DaySeries, month: string, today: string):
     dailyAverageMinor: daysCounted > 0 ? Math.round(monthMinor / daysCounted) : 0,
     peak,
   };
-}
-
-/** Range of local dates a month view needs: the whole month (up to today for the current month), plus this week. */
-export function summaryRange(month: string, today: string): { from: string; to: string } {
-  const { year, month: m } = parseMonth(month);
-  const first = `${month}-01`;
-  if (today.startsWith(month)) {
-    const ws = weekStart(today);
-    return { from: ws < first ? ws : first, to: today };
-  }
-  return { from: first, to: `${month}-${String(daysInMonth(year, m)).padStart(2, "0")}` };
 }

@@ -1,76 +1,67 @@
-import { addDays, bucketEnd, bucketStarts, diffDays, monthStart, shiftMonth, weekStart, type Bucket } from "@nomi/shared";
+import { addDays, diffDays, monthEnd, monthStart, toDayNumber, type MonthString } from "@nomi/shared";
+import type { View } from "./timechart/timeMath";
 
-export type PresetId = "14d" | "30d" | "12w" | "6m" | "12m" | "year";
+/** Longest range the series endpoint accepts, in days. */
+export const HISTORY_MAX_DAYS = 3660;
 
-export interface Preset {
-  id: PresetId;
-  label: string;
-  bucket: Bucket;
-}
-
-export const PRESETS: readonly Preset[] = [
-  { id: "14d", label: "Son 14 gün", bucket: "day" },
-  { id: "30d", label: "Son 30 gün", bucket: "day" },
-  { id: "12w", label: "Son 12 hafta", bucket: "week" },
-  { id: "6m", label: "Son 6 ay", bucket: "month" },
-  { id: "12m", label: "Son 12 ay", bucket: "month" },
-  { id: "year", label: "Bu yıl", bucket: "month" },
-];
-
-export function isPresetId(v: string | null | undefined): v is PresetId {
-  return PRESETS.some((p) => p.id === v);
-}
-
-/** Inclusive local-date range of a preset ending today. Week and month presets start on a bucket boundary. */
-export function rangeForPreset(id: PresetId, today: string): { from: string; to: string } {
-  switch (id) {
-    case "14d":
-      return { from: addDays(today, -13), to: today };
-    case "30d":
-      return { from: addDays(today, -29), to: today };
-    case "12w":
-      return { from: addDays(weekStart(today), -77), to: today };
-    case "6m":
-      return { from: monthStart(shiftMonth(today.slice(0, 7), -5)), to: today };
-    case "12m":
-      return { from: monthStart(shiftMonth(today.slice(0, 7), -11)), to: today };
-    case "year":
-      return { from: `${today.slice(0, 4)}-01-01`, to: today };
-  }
-}
-
-/** A bucket size is only offered when it gives a readable number of points (2..~100). */
-export function allowedBuckets(from: string, to: string): Bucket[] {
-  const out: Bucket[] = [];
-  for (const b of ["day", "week", "month"] as const) {
-    const n = bucketStarts(from, to, b).length;
-    if (n >= 2 && n <= 100) out.push(b);
-  }
-  return out.length > 0 ? out : ["day"];
-}
-
-export function pickBucket(from: string, to: string, wanted: Bucket): Bucket {
-  const ok = allowedBuckets(from, to);
-  if (ok.includes(wanted)) return wanted;
-  return ok[0] ?? wanted;
-}
-
-export function rangeDays(from: string, to: string): number {
-  return diffDays(from, to) + 1;
+export interface HistoryRange {
+  from: string;
+  to: string;
 }
 
 /**
- * Whether the first/last bucket only partly lies inside [from, to] (a week or month that started before `from`
- * or has not ended by `to`). Their totals are lower than a full bucket and must not read as a real drop.
+ * The one daily range every chart is drawn from: first entry .. today, but never longer than the server allows.
+ * null when the user has no entries at all.
  */
-export function partialBuckets(buckets: readonly string[], bucket: Bucket, from: string, to: string): { first: boolean; last: boolean } {
-  if (bucket === "day" || buckets.length === 0) return { first: false, last: false };
-  const first = buckets[0] as string;
-  const last = buckets[buckets.length - 1] as string;
-  return { first: first < from, last: bucketEnd(last, bucket) > to };
+export function historyRange(firstDate: string | null, today: string): HistoryRange | null {
+  if (firstDate === null) return null;
+  const to = today > firstDate ? today : firstDate;
+  const oldest = addDays(to, -(HISTORY_MAX_DAYS - 1));
+  return { from: firstDate > oldest ? firstDate : oldest, to };
 }
 
-/** Max number of x-axis labels that fit side by side, used to thin ticks. */
-export function tickInterval(count: number, maxLabels: number): number {
-  return Math.max(0, Math.ceil(count / maxLabels) - 1);
+/** Aligns a day-bucket series to every day of [from, to]: missing days count 0, days outside are ignored. */
+export function dailyAmounts(buckets: readonly string[], amounts: readonly number[], from: string, to: string): number[] {
+  const n = Math.max(diffDays(from, to) + 1, 0);
+  const out = new Array<number>(n).fill(0);
+  const base = toDayNumber(from);
+  buckets.forEach((d, i) => {
+    const k = toDayNumber(d) - base;
+    if (k >= 0 && k < n) out[k] = amounts[i] ?? 0;
+  });
+  return out;
+}
+
+export type QuickRangeId = "1m" | "3m" | "1y" | "all";
+
+export const QUICK_RANGES: readonly { id: QuickRangeId; label: string; days: number | null }[] = [
+  { id: "1m", label: "1 ay", days: 30 },
+  { id: "3m", label: "3 ay", days: 90 },
+  { id: "1y", label: "1 yıl", days: 365 },
+  { id: "all", label: "Tümü", days: null },
+];
+
+/** The window a quick-range button sets: the last N days up to `last`, or the whole history. */
+export function quickView(id: QuickRangeId, first: string, last: string): View {
+  const days = QUICK_RANGES.find((r) => r.id === id)?.days ?? null;
+  if (days === null) return { from: first, to: last };
+  const from = addDays(last, -(days - 1));
+  return { from: from > first ? from : first, to: last };
+}
+
+/** Which quick range the current window equals, if any (so its button can show as pressed). */
+export function matchingQuickRange(view: View, first: string, last: string): QuickRangeId | null {
+  for (const r of QUICK_RANGES) {
+    const v = quickView(r.id, first, last);
+    if (v.from === view.from && v.to === view.to) return r.id;
+  }
+  return null;
+}
+
+/** The selected month as a chart window: the whole month, or up to `last` for the running month. */
+export function monthView(month: MonthString, first: string, last: string): View {
+  const from = monthStart(month) > first ? monthStart(month) : first;
+  const end = monthEnd(month);
+  const to = end < last ? end : last;
+  return to < from ? { from: first, to: last } : { from, to };
 }

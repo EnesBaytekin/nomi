@@ -1,288 +1,428 @@
-import { formatKurus, type Bucket, type User } from "@nomi/shared";
-import { useMemo, useState } from "react";
-import { Card, Segmented, cx } from "../../ui";
-import { SeriesKey, SeriesLines, type LineSeries } from "./charts";
-import { DataTable, Dot, EmptyState, InvestmentNote, MonthNav, QueryBoundary } from "./common";
-import { averageLabel, changeKind, comparedPeriodText, rankItems, type Basis, type RankedRow } from "./compare";
-import { bucketLabel, formatPercent, formatSignedKurus, monthName } from "./format";
-import { allowedBuckets, partialBuckets, PRESETS, pickBucket, rangeForPreset, type PresetId } from "./periods";
-import { useCompare, useFullCatalog, useSeries } from "./queries";
+import { formatKurus, type CompareItem, type CompareResponse, type User } from "@nomi/shared";
+import { useMemo, useRef, useState } from "react";
+import { Button, Card, Segmented, cx } from "../../ui";
+import { SeriesKey } from "./charts";
+import { Dot, EmptyState, MonthNav, QueryBoundary } from "./common";
+import {
+  availableBases,
+  barLabels,
+  barPercent,
+  changeKind,
+  changeWord,
+  comparisonSentence,
+  pairScale,
+  rankChanges,
+  type Basis,
+  type RankedRow,
+} from "./compare";
+import { monthLabel, monthName } from "./format";
+import { dailyAmounts, historyRange, matchingQuickRange, QUICK_RANGES, quickView, type QuickRangeId } from "./periods";
+import { useBounds, useCompare, useFullCatalog, useHistory } from "./queries";
 import { addSelected, removeSelected, SERIES_SLOTS, type Selected } from "./seriesColors";
+import { TimeChart, type View } from "./timechart/TimeChart";
 
-type Group = "category" | "type";
+type GroupBy = "category" | "type";
+const SHORT_LIST = 5;
 
-function Chip({ selected, disabled, onClick, children }: { selected: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+/** A horizontal bar with its name and amount written out, so the number never depends on the bar or its colour. */
+function LabelledBar({ label, valueMinor, kind, scale, thick = false }: { label: string; valueMinor: number; kind: "current" | "base"; scale: number; thick?: boolean }) {
+  const pct = barPercent(valueMinor, scale);
+  const bar = (
+    <span aria-hidden="true" className={cx("block overflow-hidden rounded-full bg-surface-2", thick ? "h-4" : "h-2.5")}>
+      <span
+        className={cx("block h-full rounded-full", kind === "current" ? "bg-accent" : "bg-muted")}
+        style={{
+          width: `${pct}%`,
+          ...(kind === "base" ? { backgroundImage: "repeating-linear-gradient(45deg, var(--surface) 0 2px, transparent 2px 6px)" } : {}),
+        }}
+      />
+    </span>
+  );
+  if (thick) {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="min-w-0 text-muted">{label}</span>
+          <span className="tabular shrink-0 font-semibold">{formatKurus(valueMinor)}</span>
+        </div>
+        {bar}
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-2 text-sm">
+      <span className="truncate text-xs text-muted">{label}</span>
+      {bar}
+      <span className="tabular text-right font-semibold">{formatKurus(valueMinor)}</span>
+    </div>
+  );
+}
+
+function BasisPicker({ basis, bases, averageMonths, onChange }: { basis: Basis; bases: Basis[]; averageMonths: number; onChange: (b: Basis) => void }) {
+  if (bases.length < 2) return null;
+  return (
+    <Segmented
+      label="Neyle karşılaştırılsın"
+      value={basis}
+      onChange={onChange}
+      options={[
+        { value: "previous", label: "Geçen ay" },
+        { value: "average", label: `Son ${averageMonths} ay ortalaması` },
+      ]}
+    />
+  );
+}
+
+function ChangeCard({ r, basis, setBasis, isCurrent }: { r: CompareResponse; basis: Basis; setBasis: (b: Basis) => void; isCurrent: boolean }) {
+  const bases = availableBases(r.averageMonths);
+  const eff = bases.includes(basis) ? basis : "previous";
+  const c = eff === "previous" ? r.total.vsPreviousMonth : r.total.vsAverage3Months;
+  const labels = barLabels(r, eff, isCurrent);
+  const scale = Math.max(r.total.currentMinor, c.baseMinor, 1);
+  return (
+    <Card className="flex flex-col gap-3">
+      <h2 className="font-semibold">{isCurrent ? "Bu ay, geçen aya göre" : `${monthLabel(r.month)}, önceki aya göre`}</h2>
+      <p className="text-base">{comparisonSentence(r, eff, isCurrent)}</p>
+      <div className="flex flex-col gap-2">
+        <LabelledBar label={labels.current} valueMinor={r.total.currentMinor} kind="current" scale={scale} thick />
+        <LabelledBar label={labels.base} valueMinor={c.baseMinor} kind="base" scale={scale} thick />
+      </div>
+      <BasisPicker basis={eff} bases={bases} averageMonths={r.averageMonths} onChange={setBasis} />
+    </Card>
+  );
+}
+
+function RowButton({ row, labels, scale, chosen, onToggle }: { row: RankedRow; labels: { current: string; base: string }; scale: number; chosen: boolean; onToggle: () => void }) {
+  const kind = changeKind(row.cmp);
+  const arrow = kind === "up" ? "▲" : kind === "down" ? "▼" : kind === "new" ? "●" : "＝";
   return (
     <button
       type="button"
-      aria-pressed={selected}
-      disabled={disabled}
+      aria-pressed={chosen}
+      onClick={onToggle}
+      className={cx(
+        "flex min-h-11 w-full flex-col gap-1.5 rounded-xl border px-3 py-2 text-left",
+        chosen ? "border-accent bg-surface-2 ring-2 ring-accent" : "border-border bg-surface",
+      )}
+    >
+      <span className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2 font-medium">
+          {row.item.color && <Dot color={row.item.color} />}
+          <span className="truncate">{row.item.name}</span>
+        </span>
+        <span className="tabular shrink-0 text-sm font-semibold">
+          <span aria-hidden="true">{arrow} </span>
+          {changeWord(row.cmp)}
+        </span>
+      </span>
+      <LabelledBar label={labels.current} valueMinor={row.item.currentMinor} kind="current" scale={scale} />
+      <LabelledBar label={labels.base} valueMinor={row.cmp.baseMinor} kind="base" scale={scale} />
+      {chosen && <span className="text-xs font-medium text-accent">✓ Aşağıdaki grafikte gösteriliyor</span>}
+    </button>
+  );
+}
+
+function WhereCard({
+  r,
+  basis,
+  groupBy,
+  setGroupBy,
+  isCurrent,
+  selected,
+  onToggle,
+  notice,
+  onGoChart,
+}: {
+  r: CompareResponse;
+  basis: Basis;
+  groupBy: GroupBy;
+  setGroupBy: (g: GroupBy) => void;
+  isCurrent: boolean;
+  selected: Selected[];
+  onToggle: (item: CompareItem) => void;
+  notice: string | null;
+  onGoChart: () => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const bases = availableBases(r.averageMonths);
+  const eff = bases.includes(basis) ? basis : "previous";
+  const rows = useMemo(() => rankChanges(r.items, eff), [r.items, eff]);
+  const scale = pairScale(rows);
+  const base = barLabels(r, eff, isCurrent).base;
+  const labels = { current: isCurrent ? "Bu ay" : monthName(r.month), base: eff === "average" ? "Ortalama" : isCurrent ? "Geçen ay" : base };
+  const shown = showAll ? rows : rows.slice(0, SHORT_LIST);
+  return (
+    <Card className="flex flex-col gap-3">
+      <h2 className="font-semibold">Nerede değişti?</h2>
+      <Segmented
+        label="Gruplama"
+        value={groupBy}
+        onChange={setGroupBy}
+        options={[
+          { value: "category", label: "Kategoriler" },
+          { value: "type", label: "Türler" },
+        ]}
+      />
+      <p className="text-xs text-muted">En çok değişenden başlar. Bir satıra dokununca aşağıdaki zaman grafiğine eklenir.</p>
+      {rows.length === 0 ? (
+        <EmptyState title="İki dönemde de net harcama sıfır" />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {shown.map((row) => (
+            <li key={row.item.id ?? row.item.name}>
+              <RowButton row={row} labels={labels} scale={scale} chosen={selected.some((s) => s.id === row.item.id)} onToggle={() => onToggle(row.item)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length > SHORT_LIST && (
+        <Button variant="secondary" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+          {showAll ? "Kısalt" : `Tümünü göster (${rows.length})`}
+        </Button>
+      )}
+      {notice && (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm">
+          <span>{notice}</span>
+          <button type="button" className="min-h-11 text-accent underline" onClick={onGoChart}>
+            Grafiğe git
+          </button>
+        </p>
+      )}
+    </Card>
+  );
+}
+
+interface Candidate {
+  id: string;
+  name: string;
+  color: string | null;
+}
+
+function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
       onClick={onClick}
       className={cx(
         "inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm",
-        selected ? "border-accent bg-surface-2 font-semibold" : "border-border bg-surface",
-        disabled && "opacity-40",
+        pressed ? "border-accent bg-surface-2 font-medium ring-1 ring-accent" : "border-border bg-surface",
       )}
     >
-      {selected && (
-        <span aria-hidden="true" className="text-accent">
-          ✓
-        </span>
-      )}
+      {pressed && <span aria-hidden="true">✓</span>}
       {children}
     </button>
   );
 }
 
-function RankList({ rows, basis, avgLabel }: { rows: RankedRow[]; basis: Basis; avgLabel: string | null }) {
-  return (
-    <ul className="flex flex-col divide-y divide-border">
-      {rows.map(({ item, cmp }) => {
-        const kind = changeKind(cmp);
-        const up = cmp.deltaMinor > 0;
-        return (
-          <li key={item.id ?? item.name} className="flex items-center justify-between gap-3 py-2">
-            <div className="flex min-w-0 flex-col">
-              <span className="flex items-center gap-2">
-                {item.color && <Dot color={item.color} />}
-                <span className="truncate">{item.name}</span>
-              </span>
-              <span className="tabular text-xs text-muted">
-                {formatKurus(item.currentMinor)} · {basis === "previous" ? "geçen ay" : (avgLabel ?? "ortalama")} {formatKurus(cmp.baseMinor)}
-              </span>
-            </div>
-            <div className={cx("tabular flex shrink-0 flex-col items-end text-sm font-semibold", up ? "text-danger" : "text-good")}>
-              <span>
-                <span aria-hidden="true">{up ? "▲" : "▼"} </span>
-                {formatSignedKurus(cmp.deltaMinor)}
-              </span>
-              <span className="text-xs font-normal">{kind === "new" ? "yeni" : cmp.percent !== null ? formatPercent(cmp.percent, true) : ""}</span>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
+function OverTimeCard({
+  user,
+  today,
+  firstDate,
+  groupBy,
+  selected,
+  names,
+  candidates,
+  onToggleId,
+  onClear,
+  chartRef,
+}: {
+  user: User;
+  today: string;
+  firstDate: string;
+  groupBy: GroupBy;
+  selected: Selected[];
+  names: Map<string, Candidate>;
+  candidates: Candidate[];
+  onToggleId: (id: string) => void;
+  onClear: () => void;
+  chartRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
+  const range = historyRange(firstDate, today);
+  const ids = selected.map((s) => s.id);
+  const q = useHistory(user.id, range ? { ...range, groupBy: ids.length ? groupBy : "none", ids } : null);
+  const [viewState, setView] = useState<View | null>(null);
+  const first = range?.from ?? firstDate;
+  const last = range?.to ?? today;
+  const view = viewState ?? quickView("3m", first, last);
+  const active = matchingQuickRange(view, first, last);
 
-function Ranking({ user, month, today, group }: { user: User; month: string; today: string; group: Group }) {
-  const [basis, setBasis] = useState<Basis>("previous");
-  const q = useCompare(user.id, month, group);
-  const isCurrent = today.startsWith(month);
+  const series = useMemo(() => {
+    if (!q.data || !range) return [];
+    if (ids.length === 0) {
+      return [{ key: "total", name: "Toplam harcama", slot: 0, amounts: dailyAmounts(q.data.buckets, q.data.totals, range.from, range.to) }];
+    }
+    return selected.flatMap((s) => {
+      const item = q.data.series.find((x) => x.id === s.id);
+      return item
+        ? [{ key: s.id, name: names.get(s.id)?.name ?? item.name ?? "—", slot: s.slot, amounts: dailyAmounts(q.data.buckets, item.amounts, range.from, range.to) }]
+        : [];
+    });
+  }, [q.data, range, selected, ids.length, names]);
+
+  const summaryNames = ids.length === 0 ? "Toplam harcama" : selected.map((s) => names.get(s.id)?.name ?? "—").join(", ");
   return (
     <Card className="flex flex-col gap-3">
-      <h2 className="font-semibold">{group === "category" ? "Kategorilerde" : "Türlerde"} artış ve azalış</h2>
+      <h2 ref={chartRef} className="scroll-mt-20 font-semibold">
+        Zaman içinde
+      </h2>
+      <details className="rounded-xl border border-border">
+        <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm">
+          <span className="min-w-0 truncate">
+            <span className="text-muted">Gösterilen: </span>
+            <span className="font-medium">{summaryNames}</span>
+          </span>
+          <span className="shrink-0 text-accent">Değiştir</span>
+        </summary>
+        <div className="flex flex-col gap-2 px-3 pb-3">
+          <p className="text-xs text-muted">En fazla {SERIES_SLOTS} tane seçilebilir.</p>
+          <div className="flex flex-wrap gap-2">
+            <Chip pressed={ids.length === 0} onClick={onClear}>
+              Toplam harcama
+            </Chip>
+            {candidates.map((c) => {
+              const sel = selected.find((s) => s.id === c.id);
+              return (
+                <Chip key={c.id} pressed={!!sel} onClick={() => onToggleId(c.id)}>
+                  {sel ? <SeriesKey slot={sel.slot}>{c.name}</SeriesKey> : <>{c.color && <Dot color={c.color} />}{c.name}</>}
+                </Chip>
+              );
+            })}
+          </div>
+        </div>
+      </details>
+      <div role="group" aria-label="Hızlı aralık" className="flex rounded-xl bg-surface-2 p-1">
+        {QUICK_RANGES.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            aria-pressed={active === r.id}
+            onClick={() => setView(quickView(r.id as QuickRangeId, first, last))}
+            className={cx("min-h-10 flex-1 rounded-lg px-2 text-sm font-medium", active === r.id ? "bg-surface text-fg shadow-sm" : "text-muted")}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
       <QueryBoundary q={q}>
-        {(c) => {
-          const avg = averageLabel(c.averageMonths);
-          const effective: Basis = avg === null ? "previous" : basis;
-          const intro = effective === "previous" || avg === null ? `${monthName(c.previousMonth)} ayıyla.` : `${avg.charAt(0).toLocaleUpperCase("tr")}${avg.slice(1)}yla.`;
-          const { increases, decreases, unchanged } = rankItems(c.items, effective);
-          const prev = monthName(c.previousMonth);
-          return (
-            <>
-              {avg !== null && (
-                <Segmented
-                  label="Karşılaştırma ölçüsü"
-                  value={effective}
-                  onChange={setBasis}
-                  options={[
-                    { value: "previous", label: `${prev} ayına göre` },
-                    { value: "average", label: "Ortalamaya göre" },
-                  ]}
-                />
-              )}
-              <p className="text-sm text-muted">
-                {intro}{" "}
-                {comparedPeriodText(c, isCurrent)}
-              </p>
-              {increases.length === 0 && decreases.length === 0 ? (
-                <EmptyState title="Karşılaştırılacak harcama yok">Bu ay ve karşılaştırılan dönemde harcama bulunmuyor.</EmptyState>
-              ) : (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <section aria-label="Artanlar">
-                    <h3 className="mb-1 text-sm font-medium text-muted">Artanlar</h3>
-                    {increases.length ? <RankList rows={increases} basis={effective} avgLabel={avg} /> : <p className="py-2 text-sm text-muted">Artan alan yok.</p>}
-                  </section>
-                  <section aria-label="Azalanlar">
-                    <h3 className="mb-1 text-sm font-medium text-muted">Azalanlar</h3>
-                    {decreases.length ? <RankList rows={decreases} basis={effective} avgLabel={avg} /> : <p className="py-2 text-sm text-muted">Azalan alan yok.</p>}
-                  </section>
-                </div>
-              )}
-              {unchanged > 0 && <p className="text-xs text-muted">{unchanged} alanda değişim yok.</p>}
-            </>
-          );
-        }}
+        {() =>
+          range && series.length > 0 ? (
+            <div className={cx(q.isPlaceholderData && "opacity-60")} aria-busy={q.isPlaceholderData}>
+              <TimeChart
+                firstDate={range.from}
+                lastDate={range.to}
+                series={series}
+                mode="lines"
+                view={view}
+                onViewChange={setView}
+                summary={`Zaman içinde harcama: ${summaryNames}. Grafik tüm geçmişte yakınlaştırılıp kaydırılabilir.`}
+              />
+            </div>
+          ) : (
+            <EmptyState title="Gösterilecek veri yok" />
+          )
+        }
       </QueryBoundary>
-      <InvestmentNote>Yatırım kalemleri bu listede yer almaz; harcamayla karıştırılmaz.</InvestmentNote>
     </Card>
   );
 }
 
-export function CompareTab({
-  user,
-  month,
-  currentMonth,
-  today,
-  onMonth,
-}: {
-  user: User;
-  month: string;
-  currentMonth: string;
-  today: string;
-  onMonth: (m: string) => void;
-}) {
-  const [group, setGroup] = useState<Group>("category");
+export function CompareTab({ user, month, currentMonth, today, onMonth }: { user: User; month: string; currentMonth: string; today: string; onMonth: (m: string) => void }) {
+  const [groupBy, setGroupBy] = useState<GroupBy>("category");
+  const [basis, setBasis] = useState<Basis>("previous");
   const [selected, setSelected] = useState<Selected[]>([]);
-  const [preset, setPreset] = useState<PresetId>("30d");
-  const [bucketPick, setBucketPick] = useState<Bucket>("day");
-  const range = useMemo(() => rangeForPreset(preset, today), [preset, today]);
-  const bucket = pickBucket(range.from, range.to, bucketPick);
-  const buckets = allowedBuckets(range.from, range.to);
+  const [notice, setNotice] = useState<string | null>(null);
+  const chartRef = useRef<HTMLHeadingElement>(null);
+  const bounds = useBounds(user.id);
+  const q = useCompare(user.id, month, groupBy);
   const catalog = useFullCatalog(user.id);
+  const isCurrent = month === currentMonth;
 
-  const ids = selected.map((s) => s.id);
-  const series = useSeries(user.id, { ...range, bucket, groupBy: ids.length ? group : "none", ids: ids.length ? ids : undefined });
+  const candidates = useMemo<Candidate[]>(() => {
+    if (catalog.data) {
+      // Investments can be charted on request but stay labelled; income is not comparable with spending.
+      const charted = catalog.data.categories.filter((c) => c.kind !== "income");
+      const label = (name: string, kind: string | undefined) => (kind === "investment" ? `${name} (yatırım)` : name);
+      if (groupBy === "category") return charted.map((c) => ({ id: c.id, name: label(c.name, c.kind), color: c.color }));
+      const byId = new Map(charted.map((c) => [c.id, c]));
+      return catalog.data.types.flatMap((t) => {
+        const cat = byId.get(t.categoryId);
+        return cat && !t.archivedAt ? [{ id: t.id, name: label(t.name, cat.kind), color: cat.color }] : [];
+      });
+    }
+    return (q.data?.items ?? []).flatMap((i) => (i.id ? [{ id: i.id, name: i.name, color: i.color }] : []));
+  }, [catalog.data, q.data, groupBy]);
+  const names = useMemo(() => {
+    const m = new Map<string, Candidate>();
+    for (const i of q.data?.items ?? []) if (i.id) m.set(i.id, { id: i.id, name: i.name, color: i.color });
+    for (const c of candidates) m.set(c.id, c);
+    return m;
+  }, [candidates, q.data]);
 
-  function pickPreset(id: PresetId) {
-    setPreset(id);
-    setBucketPick(PRESETS.find((p) => p.id === id)?.bucket ?? "day");
-  }
-  function toggle(id: string) {
-    setSelected((s) => (s.some((x) => x.id === id) ? removeSelected(s, id) : addSelected(s, id)));
-  }
-  function changeGroup(g: Group) {
-    setGroup(g);
+  function changeGroup(g: GroupBy) {
+    setGroupBy(g);
     setSelected([]);
+    setNotice(null);
   }
-  const full = selected.length >= SERIES_SLOTS;
+  function toggleId(id: string, name?: string) {
+    const label = name ?? names.get(id)?.name ?? "Seçilen";
+    if (selected.some((s) => s.id === id)) {
+      setSelected(removeSelected(selected, id));
+      setNotice(`${label} grafikten çıkarıldı.`);
+    } else if (selected.length >= SERIES_SLOTS) {
+      setNotice(`Grafikte en fazla ${SERIES_SLOTS} tane gösterilebilir; önce birini çıkarın.`);
+    } else {
+      setSelected(addSelected(selected, id));
+      setNotice(`${label} aşağıdaki “Zaman içinde” grafiğine eklendi.`);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-3">
-        <h2 className="font-semibold">Zaman içinde karşılaştır</h2>
-        <Segmented
-          label="Gruplama"
-          value={group}
-          onChange={changeGroup}
-          options={[
-            { value: "category", label: "Kategoriler" },
-            { value: "type", label: "Türler" },
-          ]}
-        />
-        <QueryBoundary q={catalog}>
-          {(c) => (
-            <div className="flex flex-col gap-2">
-              <p className="text-sm text-muted">
-                En fazla {SERIES_SLOTS} {group === "category" ? "kategori" : "tür"} seçin ({selected.length}/{SERIES_SLOTS}). Seçmezseniz toplam harcama gösterilir.
-              </p>
-              {group === "category" ? (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Kategoriler">
-                  {c.categories.map((cat) => (
-                    <Chip key={cat.id} selected={selected.some((s) => s.id === cat.id)} disabled={full && !selected.some((s) => s.id === cat.id)} onClick={() => toggle(cat.id)}>
-                      <Dot color={cat.color} />
-                      {cat.name}
-                      {cat.kind === "investment" && <span className="text-xs text-muted">(yatırım)</span>}
-                    </Chip>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {c.categories.map((cat) => {
-                    const types = c.types.filter((t) => t.categoryId === cat.id);
-                    if (!types.length) return null;
-                    return (
-                      <div key={cat.id} className="flex flex-wrap items-center gap-2" role="group" aria-label={cat.name}>
-                        <span className="flex w-full items-center gap-2 text-xs text-muted">
-                          <Dot color={cat.color} className="size-2.5" />
-                          {cat.name}
-                          {cat.kind === "investment" && " (yatırım)"}
-                        </span>
-                        {types.map((t) => (
-                          <Chip key={t.id} selected={selected.some((s) => s.id === t.id)} disabled={full && !selected.some((s) => s.id === t.id)} onClick={() => toggle(t.id)}>
-                            {t.name}
-                            {t.archivedAt !== null && <span className="text-xs text-muted">(arşiv)</span>}
-                          </Chip>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </QueryBoundary>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Dönem">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={p.id === preset}
-              onClick={() => pickPreset(p.id)}
-              className={cx("min-h-11 rounded-full border px-3 text-sm", p.id === preset ? "border-accent bg-surface-2 font-semibold" : "border-border")}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <Segmented
-          label="Aralık"
-          value={bucket}
-          onChange={setBucketPick}
-          options={[
-            { value: "day" as Bucket, label: "Gün" },
-            { value: "week" as Bucket, label: "Hafta" },
-            { value: "month" as Bucket, label: "Ay" },
-          ].filter((o) => buckets.includes(o.value))}
-        />
-        <QueryBoundary q={series}>
-          {(r) => {
-            const lines: LineSeries[] = ids.length
-              ? selected.flatMap((s) => {
-                  const item = r.series.find((x) => x.id === s.id);
-                  return item ? [{ key: s.id, name: item.name ?? "", slot: s.slot, amounts: item.amounts }] : [];
-                })
-              : [{ key: "total", name: "Toplam harcama", slot: 0, amounts: r.totals }];
-            const total = lines.reduce((a, l) => a + l.amounts.reduce((x, y) => x + y, 0), 0);
-            if (total === 0) {
-              return <EmptyState title="Bu dönemde harcama yok">Başka bir dönem veya alan seçmeyi deneyin.</EmptyState>;
-            }
-            const partial = partialBuckets(r.buckets, bucket, range.from, range.to);
-            const summary = `${lines.map((l) => `${l.name} ${formatKurus(l.amounts.reduce((a, b) => a + b, 0))}`).join(", ")}. ${bucketLabel(r.buckets[0] ?? range.from, bucket, true)} ile ${bucketLabel(r.buckets[r.buckets.length - 1] ?? range.to, bucket, true)} arası.`;
-            return (
-              <div className="flex flex-col gap-2">
-                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Gösterge">
-                  {lines.map((l) => (
-                    <li key={l.key}>
-                      <SeriesKey slot={l.slot}>
-                        {l.name} <span className="tabular text-muted">{formatKurus(l.amounts.reduce((a, b) => a + b, 0))}</span>
-                      </SeriesKey>
-                    </li>
-                  ))}
-                </ul>
-                <SeriesLines buckets={r.buckets} bucket={bucket} series={lines} summary={summary} partial={partial} />
-                {(partial.first || partial.last) && (
-                  <p className="text-xs text-muted">
-                    {partial.last && `Son nokta (${bucketLabel(r.buckets[r.buckets.length - 1] ?? "", bucket)}) henüz bitmedi, bu yüzden düşük görünebilir. `}
-                    {partial.first && "İlk nokta dönemin yalnızca bir kısmını kapsıyor."}
-                  </p>
-                )}
-                <DataTable
-                  caption="Karşılaştırma tablosu"
-                  head={["Dönem", ...lines.map((l) => l.name)]}
-                  rows={r.buckets.map((b, i) => [bucketLabel(b, bucket, true), ...lines.map((l) => formatKurus(l.amounts[i] ?? 0))])}
-                />
-                <p className="text-xs text-muted">Yatırım harcamaya dahil değildir; yatırım kategorisini seçerseniz ayrı bir çizgi olarak görünür.</p>
-              </div>
-            );
-          }}
-        </QueryBoundary>
-      </Card>
-
       <MonthNav month={month} currentMonth={currentMonth} onChange={onMonth} />
-      <Ranking user={user} month={month} today={today} group={group} />
+      <QueryBoundary q={bounds}>
+        {(b) =>
+          b.firstDate === null ? (
+            <EmptyState title="Henüz harcama yok">Giriş ekranından harcama eklendikçe karşılaştırmalar burada görünür.</EmptyState>
+          ) : (
+            <>
+              <QueryBoundary q={q}>
+                {(r) => (
+                  <>
+                    <ChangeCard r={r} basis={basis} setBasis={setBasis} isCurrent={isCurrent} />
+                    <WhereCard
+                      r={r}
+                      basis={basis}
+                      groupBy={groupBy}
+                      setGroupBy={changeGroup}
+                      isCurrent={isCurrent}
+                      selected={selected}
+                      onToggle={(item) => item.id && toggleId(item.id, item.name)}
+                      notice={notice}
+                      onGoChart={() => chartRef.current?.scrollIntoView({ block: "start" })}
+                    />
+                  </>
+                )}
+              </QueryBoundary>
+              <OverTimeCard
+                user={user}
+                today={today}
+                firstDate={b.firstDate}
+                groupBy={groupBy}
+                selected={selected}
+                names={names}
+                candidates={candidates}
+                onToggleId={toggleId}
+                onClear={() => {
+                  setSelected([]);
+                  setNotice(null);
+                }}
+                chartRef={chartRef}
+              />
+            </>
+          )
+        }
+      </QueryBoundary>
     </div>
   );
 }
-

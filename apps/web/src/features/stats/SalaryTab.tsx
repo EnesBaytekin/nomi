@@ -3,9 +3,9 @@ import { useState } from "react";
 import { errorMessage } from "../../lib/errors";
 import { Button, Card, Notice, TextField, cx } from "../../ui";
 import { Dot, EmptyState, InvestmentNote, MonthNav, QueryBoundary } from "./common";
-import { monthLabel, shareLabel } from "./format";
+import { formatSignedKurus, monthLabel, shareLabel } from "./format";
 import { usePutSalary, useSalary } from "./queries";
-import { buildSalaryView, type SalarySegment } from "./salary";
+import { buildSalaryView, type SalaryCredit, type SalarySegment } from "./salary";
 
 function SalaryForm({ user, data }: { user: User; data: SalaryResponse }) {
   const put = usePutSalary(user.id);
@@ -51,7 +51,7 @@ function SalaryForm({ user, data }: { user: User; data: SalaryResponse }) {
         </Button>
       </div>
       {saved && <p role="status" className="text-sm text-good">Maaş kaydedildi.</p>}
-      <p className="text-xs text-muted">Bir ay için girilen maaş, değiştirilene kadar sonraki aylara da uygulanır.</p>
+      <p className="text-xs text-muted">Bir ay için girilen maaş, değiştirilene kadar sonraki aylara da uygulanır. Ek gelir, Giriş ekranından “Gelir” olarak eklenir.</p>
     </form>
   );
 }
@@ -68,11 +68,11 @@ function StackedBar({ segments, scale, mark, summary }: { segments: SalarySegmen
             title={`${s.label}: ${formatKurus(s.amountMinor)}`}
           />
         ))}
-        {scale === 0 && <div className="h-full flex-1" />}
+        {scale <= 0 && <div className="h-full flex-1" />}
       </div>
       {mark !== null && (
         <div className="pointer-events-none absolute bottom-0 top-0" style={{ left: `${mark * 100}%` }} aria-hidden="true">
-          <span className="absolute -top-0 -translate-x-1/2 whitespace-nowrap text-xs font-medium">Maaş</span>
+          <span className="absolute -top-0 -translate-x-1/2 whitespace-nowrap text-xs font-medium">Gelir</span>
           <span className="absolute bottom-0 top-5 w-0.5 -translate-x-1/2 bg-fg" />
         </div>
       )}
@@ -95,6 +95,19 @@ function Row({ s, base }: { s: SalarySegment; base: number }) {
   );
 }
 
+function CreditRow({ c }: { c: SalaryCredit }) {
+  return (
+    <li className="flex items-center justify-between gap-3 py-2">
+      <span className="flex min-w-0 items-center gap-2">
+        <Dot color={c.color} />
+        <span className="truncate">{c.label}</span>
+        <span className="shrink-0 text-xs text-muted">{c.part === "investment" ? "yatırımdan dönen" : "iade"}</span>
+      </span>
+      <span className="tabular shrink-0 font-semibold text-good">{formatSignedKurus(c.amountMinor)}</span>
+    </li>
+  );
+}
+
 export function SalaryTab({ user, month, currentMonth, onMonth }: { user: User; month: string; currentMonth: string; onMonth: (m: string) => void }) {
   const q = useSalary(user.id, month);
   return (
@@ -103,21 +116,36 @@ export function SalaryTab({ user, month, currentMonth, onMonth }: { user: User; 
       <QueryBoundary q={q}>
         {(d) => {
           const v = buildSalaryView(d);
-          const used = d.spendingMinor + d.investmentMinor;
-          const base = d.salaryMinor ?? used;
           const spending = v.segments.filter((s) => s.part === "spending");
           const invest = v.segments.filter((s) => s.part === "investment");
           const rest = v.segments.filter((s) => s.part === "remainder");
-          const summary = `Maaş ${d.salaryMinor === null ? "girilmemiş" : formatKurus(d.salaryMinor)}. Harcama ${formatKurus(d.spendingMinor)}, yatırım ${formatKurus(d.investmentMinor)}, ${d.remainderMinor === null ? "" : d.remainderMinor >= 0 ? `kalan ${formatKurus(d.remainderMinor)}` : `aşım ${formatKurus(d.overspentMinor)}`}.`;
+          const hasBars = spending.length + invest.length > 0;
+          const nothingToShow = !hasBars && v.credits.length === 0;
+          const shareBase = v.scaleMinor;
+          const summary = `Gelir ${formatKurus(v.totalIncomeMinor)}. Harcama ${formatKurus(d.spendingMinor)}, yatırım ${formatKurus(d.investmentMinor)}${v.creditsMinor > 0 ? `, iade ${formatKurus(v.creditsMinor)}` : ""}, ${d.remainderMinor === null ? "gelir girilmemiş" : d.remainderMinor >= 0 ? `kalan ${formatKurus(d.remainderMinor)}` : `aşım ${formatKurus(d.overspentMinor)}`}.`;
           return (
             <>
               <Card className="flex flex-col gap-3">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h2 className="font-semibold">Maaşım nereye gitti?</h2>
-                  <span className="tabular text-sm text-muted">{d.salaryMinor !== null ? `Maaş ${formatKurus(d.salaryMinor)}` : "Maaş girilmemiş"}</span>
-                </div>
-                {d.salaryMinor === null && (
-                  <Notice tone="warn">{monthLabel(month)} için maaş bilgisi yok. Aşağıdan girerseniz kalan tutar da hesaplanır. Şimdilik yalnızca harcama ve yatırım gösteriliyor.</Notice>
+                <h2 className="font-semibold">Maaşım nereye gitti?</h2>
+                {v.state === "no-income" ? (
+                  <Notice tone="warn">{monthLabel(month)} için maaş veya ek gelir yok. Aşağıdan maaş girilirse kalan tutar da hesaplanır. Şimdilik yalnızca harcama ve yatırım gösteriliyor.</Notice>
+                ) : (
+                  <section aria-label="Gelir" className="flex flex-col">
+                    <ul className="divide-y divide-border">
+                      {v.incomeRows.map((r) => (
+                        <li key={r.key} className="flex items-center justify-between gap-3 py-2">
+                          <span className="truncate">{r.label}</span>
+                          <span className="tabular shrink-0 font-semibold">{formatKurus(r.amountMinor)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {v.incomeRows.length > 1 && (
+                      <p className="flex justify-between border-t border-border pt-2 font-semibold">
+                        <span>Toplam gelir</span>
+                        <span className="tabular">{formatKurus(v.totalIncomeMinor)}</span>
+                      </p>
+                    )}
+                  </section>
                 )}
                 {v.carriedFrom && (
                   <Notice>
@@ -126,14 +154,14 @@ export function SalaryTab({ user, month, currentMonth, onMonth }: { user: User; 
                 )}
                 {v.state === "over" && (
                   <Notice tone="error">
-                    Bu ay maaşınızı {formatKurus(d.overspentMinor)} aştınız (harcama ve yatırım toplamı {formatKurus(used)}).
+                    Bu ay gelir {formatKurus(d.overspentMinor)} aşıldı (net harcama ve yatırım {formatKurus(d.spendingMinor + d.investmentMinor)}).
                   </Notice>
                 )}
-                {used === 0 ? (
-                  <EmptyState title="Bu ay harcama veya yatırım yok">{d.salaryMinor !== null ? `Maaşın tamamı (${formatKurus(d.salaryMinor)}) kalan.` : "Harcama ekledikçe burada görünür."}</EmptyState>
+                {nothingToShow ? (
+                  <EmptyState title="Bu ay net harcama ve yatırım sıfır">{d.remainderMinor !== null && d.remainderMinor > 0 ? `Gelirin tamamı (${formatKurus(d.remainderMinor)}) kalan.` : "Harcama eklendikçe burada görünür."}</EmptyState>
                 ) : (
                   <>
-                    <StackedBar segments={v.segments} scale={v.scaleMinor} mark={v.salaryMark} summary={summary} />
+                    <StackedBar segments={v.segments} scale={v.scaleMinor} mark={v.incomeMark} summary={summary} />
                     <div className="flex flex-col gap-4">
                       {spending.length > 0 && (
                         <section aria-label="Harcama">
@@ -141,7 +169,7 @@ export function SalaryTab({ user, month, currentMonth, onMonth }: { user: User; 
                             <span>Harcama</span>
                             <span className="tabular">{formatKurus(d.spendingMinor)}</span>
                           </h3>
-                          <ul className="divide-y divide-border">{spending.map((s) => <Row key={s.key} s={s} base={base} />)}</ul>
+                          <ul className="divide-y divide-border">{spending.map((s) => <Row key={s.key} s={s} base={shareBase} />)}</ul>
                         </section>
                       )}
                       {invest.length > 0 && (
@@ -150,12 +178,22 @@ export function SalaryTab({ user, month, currentMonth, onMonth }: { user: User; 
                             <span>Yatırım (harcama değildir)</span>
                             <span className="tabular">{formatKurus(d.investmentMinor)}</span>
                           </h3>
-                          <ul className="divide-y divide-border">{invest.map((s) => <Row key={s.key} s={s} base={base} />)}</ul>
+                          <ul className="divide-y divide-border">{invest.map((s) => <Row key={s.key} s={s} base={shareBase} />)}</ul>
+                        </section>
+                      )}
+                      {v.credits.length > 0 && (
+                        <section aria-label="İadeler">
+                          <h3 className="flex justify-between text-sm font-medium text-muted">
+                            <span>İadeler (harcamadan düşüldü)</span>
+                            <span className="tabular">{formatSignedKurus(v.creditsMinor)}</span>
+                          </h3>
+                          <ul className="divide-y divide-border">{v.credits.map((c) => <CreditRow key={c.key} c={c} />)}</ul>
+                          <p className="text-xs text-muted">Bu kategorilerde iade, harcamadan fazla olduğu için çubukta gösterilmez; kullanılabilir tutarı artırır.</p>
                         </section>
                       )}
                       {rest.length > 0 && (
                         <section aria-label="Kalan">
-                          <ul>{rest.map((s) => <Row key={s.key} s={s} base={base} />)}</ul>
+                          <ul>{rest.map((s) => <Row key={s.key} s={s} base={shareBase} />)}</ul>
                         </section>
                       )}
                       {v.state === "over" && (
@@ -167,7 +205,7 @@ export function SalaryTab({ user, month, currentMonth, onMonth }: { user: User; 
                     </div>
                   </>
                 )}
-                <InvestmentNote>Yatırım, maaşın kullanıldığı yer olarak gösterilir ama harcama toplamına eklenmez. Çizgili alanlar yatırımdır.</InvestmentNote>
+                <InvestmentNote>Yatırım, gelirin kullanıldığı yer olarak gösterilir ama harcama toplamına eklenmez. Çizgili alanlar yatırımdır.</InvestmentNote>
               </Card>
               <Card>
                 <SalaryForm key={d.month} user={user} data={d} />

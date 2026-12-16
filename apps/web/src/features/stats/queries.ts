@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BoundsResponseSchema,
   CategoryListResponseSchema,
   CompareResponseSchema,
   PutIncomeResponseSchema,
@@ -64,6 +65,39 @@ export function useSeries(userId: string, p: SeriesParams, enabled = true) {
     queryFn: () => {
       const qs = new URLSearchParams({ from: p.from, to: p.to, bucket: p.bucket, groupBy: p.groupBy, scope });
       if (ids) qs.set("ids", ids);
+      return api.get(`/api/stats/series?${qs}`, { schema: SeriesResponseSchema });
+    },
+  });
+}
+
+/** Date of the user's first entry (any direction), null when there is none. */
+export function useBounds(userId: string) {
+  return useQuery({
+    queryKey: [...keys.stats(userId), "bounds"] as const,
+    queryFn: () => api.get("/api/stats/bounds", { schema: BoundsResponseSchema }),
+  });
+}
+
+export interface HistoryParams {
+  /** Whole-history daily range from `historyRange`; zooming never changes it, so zooming never refetches. */
+  from: string;
+  to: string;
+  /** "none" = total spending; otherwise `ids` (at most 5) of that kind. */
+  groupBy: GroupBy;
+  ids?: string[];
+}
+
+/** One daily series over the whole history, for the total or for the chosen ids. Part of the stats key prefix. */
+export function useHistory(userId: string, p: HistoryParams | null) {
+  const ids = p?.ids?.join(",") ?? "";
+  return useQuery({
+    queryKey: [...keys.stats(userId), "history", p?.from, p?.to, p?.groupBy, ids] as const,
+    enabled: p !== null,
+    placeholderData: keepPreviousData,
+    queryFn: () => {
+      if (!p) throw new Error("history range missing");
+      const qs = new URLSearchParams({ from: p.from, to: p.to, bucket: "day", groupBy: p.groupBy, scope: "spending" });
+      if (p.groupBy !== "none" && ids) qs.set("ids", ids);
       return api.get(`/api/stats/series?${qs}`, { schema: SeriesResponseSchema });
     },
   });
