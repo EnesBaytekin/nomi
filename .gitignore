@@ -13,3 +13,4 @@ secrets/
 coverage/
 .DS_Store
 !.env.example
+backups/

@@ -1,0 +1,53 @@
+# nomi - release compose file. Do not edit; put your settings in `.env` (see env.example).
+#
+# The image is loaded from the release archive and never pulled or built:
+#   gunzip -c nomi-image-__NOMI_VERSION__.tar.gz | docker load
+name: nomi
+
+services:
+  app:
+    image: nomi:__NOMI_VERSION__
+    pull_policy: never
+    container_name: nomi
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    ports:
+      # Bind address and host port come from .env. 127.0.0.1 means only this machine (and a tunnel running on it) can connect.
+      - "${NOMI_BIND:-127.0.0.1}:${NOMI_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_DIR: /data
+      SECRETS_DIR: /secrets
+      BACKUP_DIR: /backups
+      STATIC_DIR: /app/apps/web/dist
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env (copy env.example to .env)}
+      # Number of proxies in front of the app (client IP for rate limiting). See env.example before changing it.
+      TRUSTED_PROXY_HOPS: ${NOMI_TRUSTED_PROXY_HOPS:-1}
+      LOG_LEVEL: ${NOMI_LOG_LEVEL:-info}
+      TZ: ${TZ:-Europe/Istanbul}
+    volumes:
+      # Three separate named volumes. Docker creates them owned by the image's non-root user, so a fresh machine needs no chown.
+      - nomi_data:/data
+      - nomi_secrets:/secrets
+      - nomi_backups:/backups
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  nomi_data:
+  nomi_secrets:
+  nomi_backups:
