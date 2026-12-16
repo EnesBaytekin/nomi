@@ -6,7 +6,7 @@ Mobile-first, self-hosted, multi-user expense tracker PWA. UI text is Turkish, c
 
 - npm workspaces: `apps/server`, `apps/web`, `packages/shared`. TypeScript strict everywhere. Node 22.
 - Server: Fastify, Zod, Drizzle with SQL migrations, SQLite (WAL).
-- Web: React, Vite, TanStack Query, Tailwind, `vite-plugin-pwa`, Recharts (lazy-loaded on the statistics route).
+- Web: React, Vite, TanStack Query, Tailwind, `vite-plugin-pwa`, hand-drawn SVG charts (no chart library; lazy-loaded with the statistics route).
 - Tests: Vitest. Lint: ESLint.
 - Deployment: one Docker Compose service, `app` (API + static files, one origin, no CORS). HTTPS is terminated by the user's own Cloudflare Tunnel; no bundled reverse proxy.
 
@@ -130,9 +130,13 @@ GET    /api/stats/bounds
 
 Bottom navigation: Giriş, Geçmiş, İstatistik, Ayarlar.
 
-1. Özet: today, this week, this month, change from last month, daily bars, top areas.
-2. Karşılaştır: up to 5 types or categories, day/week/month, ranked increases and decreases.
-3. Maaşım nereye gitti: salary plus extra income split into spending by category, investment and remainder. Handles overspending, missing salary and negative (refund) categories.
+All statistics wording is neutral (no second person) and every number is written out next to its bar or point, so nothing depends on colour alone.
+
+Charts use one zoomable `TimeChart` (SVG, `features/stats/timechart`). Data comes from `GET /api/stats/bounds` plus ONE daily series over the whole history (`from = max(firstDate, today - 3659 days)`, only the total or at most 5 chosen ids). Zooming and panning only change the visible window; buckets (day up to 45 visible days, week up to 270, otherwise month) are summed from prefix sums on the client, so they never refetch. Query keys live under the `stats` prefix, so existing invalidation covers them. Gestures: drag and pinch, the +, -, Tümü and arrow buttons, and keys; the mouse pointer is captured on press so a release outside the plot never leaves it stuck; the wheel zooms only after a click in the chart (or with Ctrl), so page scrolling is never trapped.
+
+1. Özet: today, this week, this month and the daily average, plus this month's income (salary + extra income) and remainder or overspending when known; one sentence on the change from last month; a bar `TimeChart` that opens on the selected month and zooms/pans over all history (the selected bucket links to `/gecmis?bas=..&bit=..`); top categories or types.
+2. Karşılaştır, one question per card: "Bu ay, geçen aya göre" (one plain sentence plus two labelled bars; baseline is last month or, when an earlier month exists, the average of up to 3 previous months); "Nerede değişti?" (per category or type, biggest change first, paired bars on one scale, worded difference such as "₺300,00 fazla", "az", "yeni", "değişmedi", short list with "Tümünü göster"; tapping a row adds it to the chart below); "Zaman içinde" (line `TimeChart`, default total spending, up to 5 chosen categories or types, quick ranges 1 ay, 3 ay, 1 yıl, Tümü). Totals that are zero or negative (refunds) are worded, never drawn as negative bars, and shares are not shown when the total is not positive.
+3. Maaşım nereye gitti: salary plus extra income (toplam gelir) split into spending by category, investment and remainder. Works with extra income and no salary. Categories whose net is negative (refunds exceeded spending) are listed as credits, not drawn as bars; overspending is marked on the bar.
 4. Geçmiş (its own screen at `/gecmis`, replacing the former Harcamalar tab): entries of both directions with date and time, grouped by day, filterable and editable. Expenses show `−₺…`, income `+₺…` (green; the sign never relies on colour alone); income on a spending type is labelled `iade`. Old `/istatistik?sekme=harcamalar&...` URLs redirect to it keeping their filters.
 
 ## Deployment and releases

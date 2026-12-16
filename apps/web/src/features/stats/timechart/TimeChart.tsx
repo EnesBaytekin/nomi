@@ -1,6 +1,6 @@
 import { formatKurus, toDayNumber, type Bucket } from "@nomi/shared";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { SeriesKey } from "../charts";
+import { Marker, SeriesKey } from "../charts";
 import { axisDateLabel, bucketLabel, compactMinor } from "../format";
 import { slotStyle } from "../seriesColors";
 import { captionText } from "./labels";
@@ -54,23 +54,6 @@ const DRAG_PX = 6;
 const BTN =
   "inline-flex h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface px-3 text-sm font-medium text-fg disabled:opacity-40";
 
-function Marker({ cx, cy, shape, color, hollow }: { cx: number; cy: number; shape: number; color: string; hollow: boolean }) {
-  const r = 4;
-  const common = { fill: hollow ? "var(--surface)" : color, stroke: hollow ? color : "var(--surface)", strokeWidth: 1.5 };
-  switch (shape) {
-    case 1:
-      return <rect x={cx - r} y={cy - r} width={2 * r} height={2 * r} {...common} />;
-    case 2:
-      return <polygon points={`${cx},${cy - r - 1} ${cx + r + 1},${cy + r} ${cx - r - 1},${cy + r}`} {...common} />;
-    case 3:
-      return <polygon points={`${cx},${cy - r - 1} ${cx + r + 1},${cy} ${cx},${cy + r + 1} ${cx - r - 1},${cy}`} {...common} />;
-    case 4:
-      return <path d={`M${cx - r},${cy - r} L${cx + r},${cy + r} M${cx + r},${cy - r} L${cx - r},${cy + r}`} stroke={color} strokeWidth={2.5} fill="none" />;
-    default:
-      return <circle cx={cx} cy={cy} r={r} {...common} />;
-  }
-}
-
 interface Pt {
   x: number;
   y: number;
@@ -81,6 +64,13 @@ export function TimeChart({ firstDate, lastDate, series, mode, view, onViewChang
   const plotRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
   const [selected, setSelected] = useState<{ start: string; unit: Bucket } | null>(null);
+  // The mouse wheel only zooms after a deliberate click in the chart (or with Ctrl), so page scrolling is never trapped.
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
+  const arm = useCallback((on: boolean) => {
+    armedRef.current = on;
+    setArmed(on);
+  }, []);
 
   const shown = useMemo(() => clampView(view, firstDate, lastDate), [view, firstDate, lastDate]);
   const days = viewLength(shown);
@@ -199,6 +189,7 @@ export function TimeChart({ firstDate, lastDate, series, mode, view, onViewChang
     const el = plotRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !armedRef.current && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
       const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
       const dx = e.deltaX * scale;
       const dy = e.deltaY * scale;
@@ -236,12 +227,28 @@ export function TimeChart({ firstDate, lastDate, series, mode, view, onViewChang
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType !== "touch") {
+      // Keeps the pointer ours until release, even outside the plot, so a press released elsewhere never leaves it stuck.
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        /* pointer already gone */
+      }
+    }
+    arm(true);
     if (pointers.current.size === 1) gesture.current.moved = false;
     else gesture.current.moved = true;
     rebase();
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const p = pointers.current.get(e.pointerId);
+    if (p && e.pointerType === "mouse" && e.buttons === 0) {
+      // The button was released without us seeing it: forget the press instead of panning on plain hover.
+      pointers.current.delete(e.pointerId);
+      gesture.current.moved = true;
+      if (pointers.current.size > 0) rebase();
+      return;
+    }
     if (!p) {
       if (e.pointerType === "mouse") select(bucketAt(localX(e.clientX)));
       return;
@@ -275,6 +282,11 @@ export function TimeChart({ firstDate, lastDate, series, mode, view, onViewChang
     if (!pointers.current.has(e.pointerId)) return;
     pointers.current.delete(e.pointerId);
     if (!gesture.current.moved && pointers.current.size === 0) select(bucketAt(localX(e.clientX)));
+    if (pointers.current.size > 0) rebase();
+  };
+  const onLostCapture = (e: React.PointerEvent) => {
+    if (!pointers.current.delete(e.pointerId)) return;
+    gesture.current.moved = true;
     if (pointers.current.size > 0) rebase();
   };
   const onPointerCancel = (e: React.PointerEvent) => {
@@ -344,6 +356,10 @@ export function TimeChart({ firstDate, lastDate, series, mode, view, onViewChang
         aria-label={summary}
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onFocus={() => arm(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) arm(false);
+        }}
         className="rounded-lg outline-offset-2"
       >
         <div
@@ -355,6 +371,7 @@ export function TimeChart({ firstDate, lastDate, series, mode, view, onViewChang
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
+          onLostPointerCapture={onLostCapture}
         >
           <svg width={width} height={HEIGHT} aria-hidden="true" className="block">
             <defs>
@@ -444,6 +461,12 @@ export function TimeChart({ firstDate, lastDate, series, mode, view, onViewChang
           </button>
         </div>
       </div>
+
+      <p className="text-xs text-muted">
+        {armed
+          ? "Tekerlek yakınlaştırır; bırakmak için grafiğin dışına tıklayın."
+          : "+ / − düğmeleri veya iki parmakla sıkıştırma yakınlaştırır. Tekerlek için önce grafiğe tıklayın ya da Ctrl basılı tutun."}
+      </p>
 
       <div className="flex min-h-11 flex-col gap-1 text-sm" aria-live="polite">
         {selBucket ? (

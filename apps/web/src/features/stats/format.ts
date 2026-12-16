@@ -26,7 +26,6 @@ export const MONTH_NAMES = [
 export const MONTH_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"] as const;
 /** Index 0 = Monday (ISO weekday 1). */
 export const WEEKDAY_NAMES = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"] as const;
-export const WEEKDAY_SHORT = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"] as const;
 
 /** "Aralık 2026" */
 export function monthLabel(month: string): string {
@@ -48,12 +47,6 @@ export function dayMonthLabel(date: string, withYear = false): string {
 /** "16 Aralık Çarşamba" (with year when `withYear`). */
 export function dayLabel(date: string, withYear = false): string {
   return `${dayMonthLabel(date, withYear)} ${WEEKDAY_NAMES[isoWeekday(date) - 1]}`;
-}
-
-/** "16 Ara" */
-export function shortDayMonth(date: string): string {
-  const { month, day } = parseLocalDate(date);
-  return `${day} ${MONTH_SHORT[month - 1]}`;
 }
 
 /** Compact tick for a chart axis: day -> "16", week -> "16 Ara", month -> "Ara" ("Oca 27" for January). */
@@ -101,9 +94,10 @@ export function formatPercent(p: number, signed = false): string {
   return signed && p > 0 ? `+${body}` : body;
 }
 
-/** Share of a total as whole percent, "<%1" for tiny non-zero values. */
+/** Share of a total as whole percent, "<%1" for tiny non-zero values, "—" when the total is not positive. */
 export function shareLabel(part: number, total: number): string {
-  if (total <= 0 || part <= 0) return "%0";
+  if (total <= 0) return "—";
+  if (part <= 0) return "%0";
   const pct = (part / total) * 100;
   if (pct < 1) return "<%1";
   return `%${Math.round(pct)}`;
