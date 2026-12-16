@@ -151,7 +151,8 @@ describe("refresh generations", () => {
     expect((await refresh(undefined)).res.statusCode).toBe(401);
     expect((await refresh("garbage")).res.statusCode).toBe(401);
     const [sid, gen, mac] = cookie.split(".");
-    const flipped = `${sid}.${gen}.${mac!.slice(0, -1)}${mac!.endsWith("A") ? "B" : "A"}`;
+    // Change the first character: the last one carries unused base64 bits, so changing it can decode to the same MAC.
+    const flipped = `${sid}.${gen}.${mac!.startsWith("A") ? "B" : "A"}${mac!.slice(1)}`;
     expect((await refresh(flipped)).res.statusCode).toBe(401);
     expect((await refresh(`${sid}.${Number(gen) + 1}.${mac}`)).res.statusCode).toBe(401);
     expect((await refresh(cookie)).res.statusCode).toBe(200); // the real one still works
@@ -164,7 +165,7 @@ describe("access tokens", () => {
     await addUser("alice");
     const { token } = await login("alice");
     const [h, p, s] = token.split(".");
-    expect((await get("/api/me", `${h}.${p}.${s!.slice(0, -2)}xx`)).statusCode).toBe(401);
+    expect((await get("/api/me", `${h}.${p}.${s!.startsWith("A") ? "B" : "A"}${s!.slice(1)}`)).statusCode).toBe(401);
     const payload = JSON.parse(Buffer.from(p!, "base64url").toString());
     const forged = Buffer.from(JSON.stringify({ ...payload, sub: "someone-else" })).toString("base64url");
     expect((await get("/api/me", `${h}.${forged}.${s}`)).statusCode).toBe(401);

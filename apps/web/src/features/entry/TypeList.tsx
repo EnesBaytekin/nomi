@@ -13,17 +13,17 @@ function Row({ entry, selected, onSelect }: { entry: TypeEntry; selected: boolea
       onClick={() => onSelect(type.id)}
       style={{ "--tile": category?.color ?? "#64748b" } as CSSProperties}
       className={cx(
-        "relative flex min-h-12 w-full shrink-0 items-center gap-2 rounded-xl border-2 px-2 text-left leading-tight",
+        "relative flex min-h-12 w-full shrink-0 items-center gap-1.5 rounded-xl border-2 px-1.5 text-left md:gap-2 md:px-2 leading-tight",
         "border-[color-mix(in_srgb,var(--tile)_45%,transparent)]",
         selected
           ? "bg-[color-mix(in_srgb,var(--tile)_50%,var(--surface))] outline-[3px] -outline-offset-[3px] outline-fg"
           : "bg-[color-mix(in_srgb,var(--tile)_16%,var(--surface))]",
       )}
     >
-      <span aria-hidden="true" className="w-6 shrink-0 text-center text-xl leading-none">
+      <span aria-hidden="true" className="w-5 shrink-0 text-center text-lg leading-none md:w-6 md:text-xl">
         {type.icon}
       </span>
-      <span className="line-clamp-2 min-w-0 flex-1 text-[13px] font-medium break-words">{type.name}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 text-xs font-medium md:text-[13px] break-words">{type.name}</span>
       {selected && (
         <span
           aria-hidden="true"
@@ -79,7 +79,7 @@ export function TypeList({
         onScroll={measure}
         data-testid="type-list"
         aria-label="Tür"
-        className="flex h-full flex-col gap-1.5 overflow-y-auto overscroll-contain p-1.5 pb-5 [scrollbar-width:none]"
+        className="flex h-full flex-col gap-1.5 overflow-y-auto overscroll-contain p-1 pb-5 [scrollbar-width:none]"
       >
         {sections.primary.length > 0 && group(sections.refund.length > 0 ? "Gelir türleri" : "Tür", sections.primary)}
         {sections.refund.length > 0 && (

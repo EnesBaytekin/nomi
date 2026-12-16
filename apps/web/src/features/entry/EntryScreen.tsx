@@ -188,10 +188,26 @@ export function EntryScreen({ user }: { user: User }) {
     // Keep the selection only if that type is still listed in the new direction.
     setTypeId((cur) => (cur && visibleTypeIds(typesForDirection(types, categories, next)).has(cur) ? cur : null));
   }
+  // The amount sits above the keypad in the same column, so long amounts use a smaller size instead of overflowing.
+  const shownAmount = formatAmountText(amountText);
+  const amountLength = shownAmount.length + (income ? 1 : 0);
+  const amountSize = amountLength <= 6 ? "text-5xl" : amountLength <= 9 ? "text-4xl" : amountLength <= 11 ? "text-3xl" : "text-xl";
+  const amountView = (
+    <div className="flex min-h-12 flex-1 items-center justify-center" aria-label="Tutar">
+      <output
+        data-testid="amount"
+        className={`tabular leading-none font-bold whitespace-nowrap ${amountSize} ${amountText === "" ? "text-muted/60" : ""} ${income ? "text-good" : ""}`}
+      >
+        {income && <span className="mr-0.5">+</span>}
+        <span className="mr-1 text-[0.6em] font-medium text-muted">₺</span>
+        {shownAmount}
+      </output>
+    </div>
+  );
   const message = hint ?? saveError;
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-2xl flex-col gap-1.5 px-3 py-1.5 md:my-4 md:h-[min(100%-2rem,48rem)] md:rounded-3xl md:border md:border-border md:bg-surface/60 md:p-4">
+    <div className="mx-auto flex h-full w-full max-w-xl flex-col gap-1.5 px-3 py-1.5 md:my-4 md:h-[min(100%-2rem,48rem)] md:rounded-3xl md:border md:border-border md:bg-surface/60 md:p-4">
       {/* Status row / undo toast share one 44px row, so nothing moves or gets covered. */}
       <div className="flex min-h-11 shrink-0 items-center justify-between gap-2" aria-live="polite">
         {saved ? (
@@ -236,17 +252,6 @@ export function EntryScreen({ user }: { user: User }) {
         )}
       </div>
 
-      <div className="flex h-12 shrink-0 items-center justify-center" aria-label="Tutar">
-        <output
-          data-testid="amount"
-          className={`tabular text-5xl leading-none font-bold ${amountText === "" ? "text-muted/60" : ""} ${income ? "text-good" : ""}`}
-        >
-          {income && <span className="mr-1 text-4xl font-semibold">+</span>}
-          <span className="mr-1 text-3xl font-medium text-muted">₺</span>
-          {formatAmountText(amountText)}
-        </output>
-      </div>
-
       {/* Direction and the optional details sit in one row and never push the main flow around. */}
       <div className="flex shrink-0 items-center gap-2">
         <DirectionSwitch value={direction} onChange={changeDirection} />
@@ -288,10 +293,12 @@ export function EntryScreen({ user }: { user: User }) {
           )}
         </div>
       ) : (
-        /* Left: keypad pinned to the bottom. Right: one tall scrolling column of types, free to reach higher. */
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,6fr)_minmax(0,5fr)] gap-2">
-          <div className="flex min-h-0 flex-col justify-end">
-            <Keypad onKey={press} className="h-full max-h-[26rem] min-h-[212px]" />
+        /* Left: amount over square keys pinned to the bottom (flatter only when the screen is too short).
+           Right: one narrow scrolling column of types using the full height. */
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_7.5rem] gap-2 md:grid-cols-[minmax(0,1fr)_11rem]">
+          <div className="flex min-h-0 flex-col gap-1 [container-type:size]">
+            {amountView}
+            <Keypad onKey={press} className="aspect-[3/4] max-h-[calc(100cqh-3.25rem)] w-full shrink-0" />
           </div>
           <TypeList
             sections={sections}
