@@ -41,7 +41,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     publicOrigin: "http://localhost:5173",
     staticDir: null,
     logLevel: "silent",
-    trustProxy: false,
+    trustedProxyHops: 0,
     ...overrides,
   };
 }

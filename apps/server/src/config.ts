@@ -23,8 +23,13 @@ export interface AppConfig {
   refreshKey: string;
   /** Exact browser origin (scheme://host[:port]) for the Origin check on /api/auth/*. */
   publicOrigin: string;
-  /** Use proxy headers (X-Forwarded-For) for the client IP. Off by default; otherwise the socket address is used. */
-  trustProxy: boolean;
+  /**
+   * Number of trusted proxy hops in front of the app (0 = none: the socket address is the client IP).
+   * With N > 0 the client IP is the Nth entry from the RIGHT of X-Forwarded-For (counting the socket peer as
+   * hop 0), i.e. only addresses appended by our own proxies are believed; leading, client-supplied entries are ignored.
+   * Production (cloudflared -> app) uses 1.
+   */
+  trustedProxyHops: number;
   /** Directory of the built web app to serve, if any. */
   staticDir: string | null;
   logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace" | "silent";
@@ -40,8 +45,6 @@ export class ConfigError extends Error {
 export const DB_FILE_NAME = "nomi.db";
 export const SECRET_FILE_NAMES = { dbKey: "db_key", jwtSecret: "jwt_secret", refreshKey: "refresh_key" } as const;
 
-const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
-
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   HOST: z.string().min(1, "must not be empty").default("127.0.0.1"),
@@ -49,7 +52,7 @@ const EnvSchema = z.object({
   DATA_DIR: z.string().min(1, "must not be empty").default("data"),
   SECRETS_DIR: z.string().min(1, "must not be empty").default("secrets"),
   PUBLIC_ORIGIN: z.url().default("http://localhost:5173"),
-  TRUST_PROXY: bool.default(false),
+  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   STATIC_DIR: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
@@ -99,6 +102,9 @@ export function loadConfig(
     throw new ConfigError(`Invalid configuration:\n  - ${issues.join("\n  - ")}`);
   }
   const e = parsed.data;
+  if (env.TRUST_PROXY !== undefined) {
+    throw new ConfigError("Invalid configuration: TRUST_PROXY was replaced by TRUSTED_PROXY_HOPS (number of trusted proxies, 0 = none)");
+  }
   const cwd = options.cwd ?? process.cwd();
   const abs = (p: string) => path.resolve(cwd, p);
   const dataDir = abs(e.DATA_DIR);
@@ -157,7 +163,7 @@ export function loadConfig(
     jwtSecret: readSecret("jwt_secret", files.jwtSecret, strong),
     refreshKey: readSecret("refresh_key", files.refreshKey, strong),
     publicOrigin: origin.origin,
-    trustProxy: e.TRUST_PROXY,
+    trustedProxyHops: e.TRUSTED_PROXY_HOPS,
     staticDir: e.STATIC_DIR ? abs(e.STATIC_DIR) : null,
     logLevel: e.LOG_LEVEL,
     generatedSecrets,

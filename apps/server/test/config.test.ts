@@ -18,7 +18,7 @@ describe("loadConfig", () => {
     expect(c.generatedSecrets.sort()).toEqual(["db_key", "jwt_secret", "refresh_key"]);
     expect(statSync(key).mode & 0o777).toBe(0o600);
     expect(c.dbKey).toMatch(/^[0-9a-f]{64}$/);
-    expect(c).toMatchObject({ host: "127.0.0.1", port: 3000, trustProxy: false, dbPath: path.join(env.DATA_DIR, "nomi.db") });
+    expect(c).toMatchObject({ host: "127.0.0.1", port: 3000, trustedProxyHops: 0, dbPath: path.join(env.DATA_DIR, "nomi.db") });
   });
 
   it("does not overwrite existing secrets on later starts", () => {
@@ -54,12 +54,14 @@ describe("loadConfig", () => {
     const { env } = setup();
     expect(() => loadConfig({ ...env, PORT: "abc" })).toThrow(/PORT/);
     expect(() => loadConfig({ ...env, PUBLIC_ORIGIN: "nope" })).toThrow(/PUBLIC_ORIGIN/);
-    expect(() => loadConfig({ ...env, TRUST_PROXY: "maybe" })).toThrow(/TRUST_PROXY/);
+    expect(() => loadConfig({ ...env, TRUSTED_PROXY_HOPS: "many" })).toThrow(/TRUSTED_PROXY_HOPS/);
     expect(() => loadConfig({ ...env, NODE_ENV: "production", PUBLIC_ORIGIN: "http://x.com" })).toThrow(/https/);
     expect(() => loadConfig({ DATA_DIR: env.DATA_DIR, SECRETS_DIR: env.DATA_DIR })).toThrow(/separate/);
     expect(() => loadConfig({ DATA_DIR: env.DATA_DIR, SECRETS_DIR: path.join(env.DATA_DIR, "s") })).toThrow(/separate/);
-    expect(loadConfig({ ...env, TRUST_PROXY: "true", PUBLIC_ORIGIN: "https://nomi.example.com/x" })).toMatchObject({
-      trustProxy: true,
+    expect(() => loadConfig({ ...env, TRUSTED_PROXY_HOPS: "-1" })).toThrow(/TRUSTED_PROXY_HOPS/);
+    expect(() => loadConfig({ ...env, TRUST_PROXY: "true" })).toThrow(/replaced by TRUSTED_PROXY_HOPS/);
+    expect(loadConfig({ ...env, TRUSTED_PROXY_HOPS: "1", PUBLIC_ORIGIN: "https://nomi.example.com/x" })).toMatchObject({
+      trustedProxyHops: 1,
       publicOrigin: "https://nomi.example.com",
     });
   });
