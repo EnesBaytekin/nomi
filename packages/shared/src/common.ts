@@ -10,6 +10,8 @@ export const TimeZoneSchema = z.string().refine(isValidTimeZone, "Geçersiz saat
 export const PositiveMinorSchema = z.number().int().positive().max(MAX_AMOUNT_MINOR);
 /** Integer kuruş, >= 0. */
 export const NonNegativeMinorSchema = z.number().int().min(0).max(MAX_AMOUNT_MINOR);
+/** Signed integer kuruş for aggregates (nets can be negative); safe-integer bounded. */
+export const SignedMinorSchema = z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER);
 /** UTC milliseconds since epoch. */
 export const EpochMsSchema = z.number().int().min(0).max(8_640_000_000_000_000);
 export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Renk #RRGGBB biçiminde olmalı.");

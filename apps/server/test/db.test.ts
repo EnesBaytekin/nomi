@@ -165,6 +165,7 @@ describe("migrations and seed", () => {
       ["Dijital", "spending", ["Yapay zeka", "Sunucu", "Telefon"]],
       ["Kişisel ve Sosyal", "spending", ["Kişisel", "Eğlence", "Hediye"]],
       ["Yatırım", "investment", ["Altın", "Borsa"]],
+      ["Gelir", "income", ["Ek gelir"]],
     ] as const;
     for (const user of ["alice", "bob"]) {
       const cats = h.db.select().from(categories).where(eq(categories.userId, user)).orderBy(categories.sortOrder).all();
@@ -177,9 +178,9 @@ describe("migrations and seed", () => {
       }
       expect(types.every((t) => t.archivedAt === null)).toBe(true);
     }
-    expect(SEED_CATALOG).toHaveLength(5);
+    expect(SEED_CATALOG).toHaveLength(6);
     // Seeding twice for the same user is rejected, not duplicated.
     expect(() => seedUser(h.db, "alice")).toThrow(/UNIQUE/);
-    expect(h.db.select().from(categories).where(eq(categories.userId, "alice")).all()).toHaveLength(5);
+    expect(h.db.select().from(categories).where(eq(categories.userId, "alice")).all()).toHaveLength(6);
   });
 });

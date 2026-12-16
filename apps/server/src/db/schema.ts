@@ -47,12 +47,12 @@ export const categories = sqliteTable(
     name: text("name").notNull(),
     color: text("color").notNull(),
     sortOrder: integer("sort_order").notNull(),
-    kind: text("kind", { enum: ["spending", "investment"] }).notNull(),
+    kind: text("kind", { enum: ["spending", "investment", "income"] }).notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.id] }),
     uniqueIndex("categories_user_name_unique").on(t.userId, t.name),
-    check("categories_kind_check", sql`${t.kind} IN ('spending','investment')`),
+    check("categories_kind_check", sql`${t.kind} IN ('spending','investment','income')`),
   ],
 );
 
@@ -85,6 +85,7 @@ export const expenses = sqliteTable(
     id: text("id").notNull(),
     typeId: text("type_id").notNull(),
     amountMinor: integer("amount_minor").notNull(),
+    direction: text("direction", { enum: ["expense", "income"] }).notNull().default("expense"),
     occurredAt: integer("occurred_at").notNull(),
     localDate: text("local_date").notNull(),
     note: text("note"),
@@ -94,6 +95,7 @@ export const expenses = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.userId, t.id] }),
     check("expenses_amount_positive", sql`${t.amountMinor} > 0`),
+    check("expenses_direction_check", sql`${t.direction} IN ('expense','income')`),
     foreignKey({
       columns: [t.userId, t.typeId],
       foreignColumns: [expenseTypes.userId, expenseTypes.id],

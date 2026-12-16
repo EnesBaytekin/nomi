@@ -193,11 +193,11 @@ describe("catalog", () => {
     const { call, typeId } = await setup();
     const c = await call("alice", "POST", "/api/categories", { name: "Yeni", color: "#112233", kind: "spending" });
     expect(c.status).toBe(201);
-    expect(c.body.sortOrder).toBe(5);
+    expect(c.body.sortOrder).toBe(6);
     expect((await call("alice", "POST", "/api/categories", { name: "Yeni", color: "#112233", kind: "spending" })).status).toBe(409);
     const t = await call("alice", "POST", "/api/types", { categoryId: c.body.id, name: "Tip", icon: "x" });
     expect(t.status).toBe(201);
-    expect(t.body.sortOrder).toBe(12);
+    expect(t.body.sortOrder).toBe(13);
     expect((await call("alice", "POST", "/api/types", { categoryId: c.body.id, name: "Tip", icon: "x" })).body.error.code).toBe("CONFLICT");
     expect((await call("alice", "POST", "/api/types", { categoryId: randomUUID(), name: "Z", icon: "x" })).status).toBe(404);
     expect((await call("alice", "PATCH", `/api/types/${t.body.id}`, { name: "Yemek" })).status).toBe(409);
@@ -245,10 +245,10 @@ describe("two-user isolation, every endpoint", () => {
 
     // lists never leak
     const bCats = (await call("bob", "GET", "/api/categories")).body.categories as { id: string }[];
-    expect(bCats).toHaveLength(5);
+    expect(bCats).toHaveLength(6);
     expect(bCats.map((c) => c.id)).not.toContain(aCat);
     const bTypes = (await call("bob", "GET", "/api/types?includeArchived=true")).body.types as { id: string }[];
-    expect(bTypes).toHaveLength(12);
+    expect(bTypes).toHaveLength(13);
     expect(bTypes.map((t) => t.id)).not.toContain(aYemek);
     expect((await call("bob", "GET", "/api/expenses")).body.expenses).toEqual([]);
     expect((await call("bob", "GET", `/api/expenses?typeIds=${aYemek}&categoryIds=${aCat}`)).body.expenses).toEqual([]);
@@ -274,7 +274,7 @@ describe("two-user isolation, every endpoint", () => {
     expect(replay.status).toBe(201);
 
     // alice's data intact
-    expect(db.db.select().from(expenseTypes).where(eq(expenseTypes.userId, "alice")).all()).toHaveLength(12);
+    expect(db.db.select().from(expenseTypes).where(eq(expenseTypes.userId, "alice")).all()).toHaveLength(13);
     const still = (await call("alice", "GET", "/api/expenses")).body.expenses as { id: string; typeId: string }[];
     expect(still).toHaveLength(1);
     expect(still[0]).toMatchObject({ id: aExp, typeId: aYemek });

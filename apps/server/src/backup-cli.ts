@@ -2,15 +2,16 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { resolveBackupConfig } from "./backup/config.js";
 import { restoreSnapshot } from "./backup/restore.js";
-import { createSnapshot, listSnapshots, pruneSnapshots } from "./backup/snapshot.js";
+import { createSnapshot, listPreMigrateSnapshots, listSnapshots, pruneSnapshots } from "./backup/snapshot.js";
 import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/connection.js";
 
 const USAGE = `Usage:
   nomi backup                 take an encrypted snapshot now (safe while the app is running)
-  nomi backup list            list snapshots
+  nomi backup list            list snapshots (including pre-migrate-* ones taken before a schema upgrade)
   nomi restore <file> --yes   replace the database with a snapshot (STOP the app first)
-                              <file> is a path, or a file name inside the backup directory`;
+                              <file> is a path, or a file name inside the backup directory.
+                              Rolling back an upgrade = restore the matching pre-migrate-* snapshot (and run the previous version)`;
 
 function main(argv: string[]): number {
   const [command, ...rest] = argv;
@@ -23,7 +24,7 @@ function main(argv: string[]): number {
   const now = Date.now();
 
   if (command === "backup" && rest[0] === "list") {
-    const snaps = listSnapshots(backup.dir);
+    const snaps = [...listSnapshots(backup.dir), ...listPreMigrateSnapshots(backup.dir)].sort((a, b) => b.time - a.time);
     if (!snaps.length) console.log(`No snapshots in ${backup.dir}`);
     for (const s of snaps) console.log(`${s.name}  ${new Date(s.time).toISOString()}`);
     return 0;

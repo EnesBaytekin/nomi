@@ -164,6 +164,7 @@ describe("groupByDay", () => {
     id,
     typeId,
     amountMinor: amount,
+    direction: "expense",
     occurredAt: 0,
     localDate: date,
     note: null,
@@ -196,6 +197,8 @@ describe("salary view", () => {
     investmentByCategory: [{ categoryId: "c2", name: "Yatırım", color: "#0f0", kind: "investment", amountMinor: 20_000 }],
     spendingMinor: 30_000,
     investmentMinor: 20_000,
+    incomeByCategory: [],
+    extraIncomeMinor: 0,
     remainderMinor: 50_000,
     overspentMinor: 0,
   };

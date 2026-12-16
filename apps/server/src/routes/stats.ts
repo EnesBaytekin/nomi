@@ -55,6 +55,11 @@ export const statsRoutes: FastifyPluginAsync = async (app) => {
     return buildCompare(db, userId, q, today);
   });
 
+  app.get("/stats/bounds", { preHandler: app.requireAuth }, async (req) => {
+    const { userId } = authOf(req);
+    return { firstDate: repo.firstEntryDate(db, userId) };
+  });
+
   app.get("/stats/salary", { preHandler: app.requireAuth }, async (req) => {
     const { userId } = authOf(req);
     const q = parseQuery(SalaryQuerySchema, req);
@@ -131,7 +136,7 @@ function buildSeries(
 
 function compareValues(current: number, base: number): Comparison {
   const deltaMinor = current - base;
-  const percent = base === 0 ? null : Math.round((deltaMinor / base) * 1000) / 10 + 0;
+  const percent = base <= 0 ? null : Math.round((deltaMinor / base) * 1000) / 10 + 0;
   return { baseMinor: base, deltaMinor, percent, isNew: base === 0 && current > 0 };
 }
 
@@ -238,26 +243,33 @@ function buildSalary(db: Db, userId: string, month: string): SalaryResponse {
     kind: r.kind,
     amountMinor: r.amount,
   });
-  const pick = (kind: string) =>
-    rows
-      .filter((r) => r.kind === kind && r.amount > 0)
+  const ofKind = (kind: string) => rows.filter((r) => r.kind === kind);
+  // Totals are summed over every row first; only the listed rows drop zeros (negatives are kept).
+  const total = (kind: string) => ofKind(kind).reduce((s, r) => s + r.amount, 0);
+  const list = (kind: string) =>
+    ofKind(kind)
+      .filter((r) => r.amount !== 0)
       .sort(byAmountDesc)
       .map(toAmount);
-  const spendingByCategory = pick("spending");
-  const investmentByCategory = pick("investment");
-  const spendingMinor = spendingByCategory.reduce((s, r) => s + r.amountMinor, 0);
-  const investmentMinor = investmentByCategory.reduce((s, r) => s + r.amountMinor, 0);
+  const spendingMinor = total("spending");
+  const investmentMinor = total("investment");
+  const extraIncomeMinor = total("income");
   const salaryMinor = income?.amountMinor ?? null;
-  const used = spendingMinor + investmentMinor;
+  const remainderMinor =
+    salaryMinor === null && extraIncomeMinor === 0
+      ? null
+      : (salaryMinor ?? 0) + extraIncomeMinor - spendingMinor - investmentMinor;
   return {
     month,
     salaryMinor,
     salarySourceMonth: income?.month ?? null,
-    spendingByCategory,
-    investmentByCategory,
+    spendingByCategory: list("spending"),
+    investmentByCategory: list("investment"),
+    incomeByCategory: list("income"),
     spendingMinor,
     investmentMinor,
-    remainderMinor: salaryMinor === null ? null : salaryMinor - used,
-    overspentMinor: salaryMinor === null ? 0 : Math.max(0, used - salaryMinor),
+    extraIncomeMinor,
+    remainderMinor,
+    overspentMinor: remainderMinor === null ? 0 : Math.max(0, -remainderMinor),
   };
 }

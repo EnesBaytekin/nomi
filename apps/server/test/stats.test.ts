@@ -364,7 +364,8 @@ describe("GET /api/stats/salary", () => {
     expect(body).toEqual({
       month: "2025-10", salaryMinor: null, salarySourceMonth: null,
       spendingByCategory: [{ categoryId: FOOD, name: "Food", color: "#f97316", kind: "spending", amountMinor: 1200 }],
-      investmentByCategory: [], spendingMinor: 1200, investmentMinor: 0, remainderMinor: null, overspentMinor: 0,
+      investmentByCategory: [], incomeByCategory: [], spendingMinor: 1200, investmentMinor: 0, extraIncomeMinor: 0,
+      remainderMinor: null, overspentMinor: 0,
     });
   });
 

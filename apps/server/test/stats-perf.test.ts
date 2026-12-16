@@ -9,7 +9,9 @@ const ENDPOINTS: [string, string][] = [
   ["series month/type ids", `/api/stats/series?from=2021-01-01&to=2026-01-15&bucket=month&groupBy=type&ids=${uuid(11)},${uuid(12)}`],
   ["compare type", "/api/stats/compare?month=2026-01&groupBy=type"],
   ["compare category", "/api/stats/compare?month=2025-12&groupBy=category"],
+  ["series month/category income", "/api/stats/series?from=2021-01-01&to=2026-01-15&bucket=month&groupBy=category&scope=income"],
   ["salary", "/api/stats/salary?month=2025-12"],
+  ["bounds", "/api/stats/bounds"],
 ];
 
 describe("statistics performance, 100,000 expenses for one user", () => {
@@ -28,18 +30,23 @@ describe("statistics performance, 100,000 expenses for one user", () => {
     w.category("alice", uuid(1), "Food");
     w.category("alice", uuid(2), "Digital");
     w.category("alice", uuid(3), "Invest", "investment");
+    w.category("alice", uuid(4), "Gelir", "income");
+    w.type("alice", uuid(30), uuid(4), "Ek gelir");
     const typeIds = Array.from({ length: 12 }, (_, i) => uuid(11 + i));
     typeIds.forEach((id, i) => w.type("alice", id, uuid(1 + (i % 3)), `T${i}`));
     w.income("alice", "2025-11", 5_000_000);
 
     const insert = db.sqlite.prepare(
-      "INSERT INTO expenses (user_id,id,type_id,amount_minor,occurred_at,local_date,note,created_at,updated_at) VALUES (?,?,?,?,0,?,NULL,0,0)",
+      "INSERT INTO expenses (user_id,id,type_id,amount_minor,direction,occurred_at,local_date,note,created_at,updated_at) VALUES (?,?,?,?,?,0,?,NULL,0,0)",
     );
     const start = Date.UTC(2016, 0, 1);
     db.sqlite.transaction(() => {
       for (let i = 0; i < 100_000; i++) {
         const day = new Date(start + (i % 3660) * 86_400_000).toISOString().slice(0, 10);
-        insert.run("alice", uuid(1_000_000 + i), typeIds[i % typeIds.length], 100 + (i % 9000), day);
+        // Every 10th entry is an income entry (refund on a spending type, or extra income on the income type).
+        const income = i % 10 === 0;
+        const typeId = i % 50 === 0 ? uuid(30) : typeIds[i % typeIds.length];
+        insert.run("alice", uuid(1_000_000 + i), typeId, 100 + (i % 9000), income ? "income" : "expense", day);
       }
     })();
     w.category("bob", uuid(51), "Food");

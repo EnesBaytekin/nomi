@@ -35,6 +35,36 @@ export function parseSnapshotName(name: string): number | null {
   return Date.UTC(y, mo - 1, d, h, mi, s);
 }
 
+const PRE_MIGRATE_RE = /^pre-migrate-.+-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.db$/;
+
+/** `pre-migrate-<tag>-YYYYMMDD-HHMMSS.db`, UTC. `tag` is the newest migration's journal tag. */
+export function preMigrateName(tag: string, time: number): string {
+  return `pre-migrate-${tag}-${snapshotName(time).slice("nomi-".length)}`;
+}
+
+/** `pre-migrate-*` snapshots in `dir`, newest first (name order breaks ties). A missing directory is an empty list. */
+export function listPreMigrateSnapshots(dir: string): SnapshotInfo[] {
+  if (!existsSync(dir)) return [];
+  const out: SnapshotInfo[] = [];
+  for (const name of readdirSync(dir)) {
+    const m = PRE_MIGRATE_RE.exec(name);
+    if (!m) continue;
+    const [y, mo, d, h, mi, sec] = m.slice(1).map(Number) as [number, number, number, number, number, number];
+    out.push({ name, path: path.join(dir, name), time: Date.UTC(y, mo - 1, d, h, mi, sec) });
+  }
+  return out.sort((a, b) => b.time - a.time || (a.name < b.name ? 1 : -1));
+}
+
+/** Deletes all but the newest `keep` of `snapshots` (as returned by a list function, newest first). */
+export function pruneNamedSnapshots(snapshots: SnapshotInfo[], keep: number): string[] {
+  const removed: string[] = [];
+  for (const s of snapshots.slice(keep)) {
+    rmSync(s.path, { force: true });
+    removed.push(s.name);
+  }
+  return removed;
+}
+
 /** Snapshots in `dir`, newest first. A missing directory is an empty list. */
 export function listSnapshots(dir: string): SnapshotInfo[] {
   if (!existsSync(dir)) return [];
