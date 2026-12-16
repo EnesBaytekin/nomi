@@ -11,6 +11,8 @@ import { createTestDb, testConfig } from "./helpers.js";
 
 export const PASSWORD = "correct horse battery";
 export const ORIGIN = "http://localhost:5173";
+export const HTTPS_COOKIE = "__Secure-nomi_rt";
+export const HTTP_COOKIE = "nomi_rt";
 export const DAY = 24 * 3600 * 1000;
 
 const apps: FastifyInstance[] = [];
@@ -35,33 +37,44 @@ export async function createAuthApp(options: { config?: Partial<AppConfig>; now?
   const addUser = async (username: string, password = PASSWORD) =>
     createUserWithSeed(db.db, { id: randomUUID(), username, passwordHash: await hashPassword(password), now: clock.now() });
 
-  const post = (url: string, o: { body?: unknown; cookie?: string; token?: string; origin?: string | null; ip?: string; headers?: Record<string, string> } = {}) =>
-    app.inject({
+  /** The Host header defaults to the Origin's host (same-origin); override via `headers.host`. */
+  const post = (
+    url: string,
+    o: { body?: unknown; cookie?: string; cookieName?: string; token?: string; origin?: string | null; ip?: string; headers?: Record<string, string> } = {},
+  ) => {
+    const origin = o.origin === undefined ? ORIGIN : o.origin;
+    const parsed = origin !== null && URL.canParse(origin) ? new URL(origin) : null;
+    const cookieName = o.cookieName ?? (parsed?.protocol === "https:" ? HTTPS_COOKIE : HTTP_COOKIE);
+    return app.inject({
       method: "POST",
       url,
       payload: o.body === undefined ? undefined : (o.body as object),
       remoteAddress: o.ip ?? "198.51.100.7",
       headers: {
-        ...(o.origin === null ? {} : { origin: o.origin ?? ORIGIN }),
-        ...(o.cookie ? { cookie: `__Secure-nomi_rt=${o.cookie}` } : {}),
+        ...(origin === null ? {} : { origin }),
+        ...(parsed ? { host: parsed.host } : {}),
+        ...(o.cookie ? { cookie: `${cookieName}=${o.cookie}` } : {}),
         ...(o.token ? { authorization: `Bearer ${o.token}` } : {}),
         ...o.headers,
       },
     });
+  };
+  const cookieValue = (res: { cookies: { name: string; value: string }[] }) =>
+    res.cookies.find((c) => c.name === HTTPS_COOKIE || c.name === HTTP_COOKIE)?.value;
 
   const login = async (username: string, password = PASSWORD, ip?: string) => {
     const res = await post("/api/auth/login", { body: { username, password }, ...(ip ? { ip } : {}) });
-    const cookie = res.cookies.find((c) => c.name === "__Secure-nomi_rt")?.value;
+    const cookie = cookieValue(res);
     return { res, cookie: cookie as string, token: res.statusCode === 200 ? (res.json().accessToken as string) : "" };
   };
 
   const refresh = async (cookie: string | undefined) => {
     const res = await post("/api/auth/refresh", cookie ? { cookie } : {});
-    return { res, cookie: res.cookies.find((c) => c.name === "__Secure-nomi_rt")?.value, token: res.statusCode === 200 ? (res.json().accessToken as string) : "" };
+    return { res, cookie: cookieValue(res), token: res.statusCode === 200 ? (res.json().accessToken as string) : "" };
   };
 
   const get = (url: string, token?: string) =>
     app.inject({ method: "GET", url, headers: token ? { authorization: `Bearer ${token}` } : {} });
 
-  return { app, db, clock, config, addUser, post, login, refresh, get };
+  return { app, db, clock, config, addUser, post, login, refresh, get, cookieValue };
 }

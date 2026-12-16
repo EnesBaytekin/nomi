@@ -38,7 +38,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     dbKey: randomKey(),
     jwtSecret: randomKey(),
     refreshKey: randomKey(),
-    publicOrigin: "http://localhost:5173",
+    publicOrigin: null,
     staticDir: null,
     logLevel: "silent",
     trustedProxyHops: 0,

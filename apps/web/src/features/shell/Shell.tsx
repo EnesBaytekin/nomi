@@ -59,7 +59,7 @@ export function Shell({ user }: { user: User }) {
       <div className="shrink-0 md:order-1 md:w-52">
         {refreshForbidden && (
           <p role="alert" className="bg-warn-bg px-3 py-2 text-sm text-warn">
-            Sunucu bu adresten gelen isteği reddetti (Origin ayarı). Yöneticiye bildirin.
+            Bu adres reddedildi. Bir vekil sunucu Host başlığını değiştiriyor olabilir; sunucuda PUBLIC_ORIGIN ayarlanabilir.
           </p>
         )}
         <UpdateBanner />

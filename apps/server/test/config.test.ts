@@ -55,7 +55,7 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...env, PORT: "abc" })).toThrow(/PORT/);
     expect(() => loadConfig({ ...env, PUBLIC_ORIGIN: "nope" })).toThrow(/PUBLIC_ORIGIN/);
     expect(() => loadConfig({ ...env, TRUSTED_PROXY_HOPS: "many" })).toThrow(/TRUSTED_PROXY_HOPS/);
-    expect(() => loadConfig({ ...env, NODE_ENV: "production", PUBLIC_ORIGIN: "http://x.com" })).toThrow(/https/);
+    expect(() => loadConfig({ ...env, PUBLIC_ORIGIN: "ftp://x.com" })).toThrow(/PUBLIC_ORIGIN/);
     expect(() => loadConfig({ DATA_DIR: env.DATA_DIR, SECRETS_DIR: env.DATA_DIR })).toThrow(/separate/);
     expect(() => loadConfig({ DATA_DIR: env.DATA_DIR, SECRETS_DIR: path.join(env.DATA_DIR, "s") })).toThrow(/separate/);
     expect(() => loadConfig({ ...env, TRUSTED_PROXY_HOPS: "-1" })).toThrow(/TRUSTED_PROXY_HOPS/);
@@ -64,6 +64,15 @@ describe("loadConfig", () => {
       trustedProxyHops: 1,
       publicOrigin: "https://nomi.example.com",
     });
+  });
+
+  it("PUBLIC_ORIGIN is optional: unset or empty means null, http is allowed in production", () => {
+    const { env } = setup();
+    expect(loadConfig(env).publicOrigin).toBeNull();
+    expect(loadConfig({ ...env, PUBLIC_ORIGIN: "" }).publicOrigin).toBeNull();
+    expect(loadConfig({ ...env, PUBLIC_ORIGIN: "  " }).publicOrigin).toBeNull();
+    expect(loadConfig({ ...env, PUBLIC_ORIGIN: "https://Nomi.Example.com" }).publicOrigin).toBe("https://nomi.example.com");
+    expect(loadConfig({ ...env, NODE_ENV: "production", PUBLIC_ORIGIN: "http://192.168.1.20:3000" }).publicOrigin).toBe("http://192.168.1.20:3000");
   });
 
   it("rejects a malformed key file without leaking its content", () => {

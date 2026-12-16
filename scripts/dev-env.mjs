@@ -8,6 +8,5 @@ export function devEnv(root, secretsDir) {
     DATA_DIR: path.join(root, "data"),
     SECRETS_DIR: secretsDir,
     BACKUP_DIR: path.join(root, "backups"),
-    PUBLIC_ORIGIN: "http://localhost:5173",
   };
 }
