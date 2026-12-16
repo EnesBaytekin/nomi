@@ -7,7 +7,7 @@ import { Button, Dialog, Notice, Segmented, TextField } from "../../ui";
 import { DialogActions, IconButton, MoveButtons, SectionCard, moved } from "./common";
 
 const COLORS = ["#e76f51", "#f4a261", "#e9c46a", "#2a9d8f", "#4cc9f0", "#4361ee", "#7b2cbf", "#d63384", "#8d99ae", "#6a994e"];
-const KIND_LABEL: Record<CategoryKind, string> = { spending: "Harcama", investment: "Yatırım" };
+const KIND_LABEL: Record<CategoryKind, string> = { spending: "Harcama", investment: "Yatırım", income: "Gelir" };
 
 type Editing = { mode: "create" } | { mode: "edit"; category: Category } | null;
 

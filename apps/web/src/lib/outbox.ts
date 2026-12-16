@@ -1,4 +1,4 @@
-import type { CreateExpenseRequest } from "@nomi/shared";
+import type { CreateExpenseInput } from "@nomi/shared";
 import { inTx, req, STORE_OUTBOX } from "./db";
 
 /**
@@ -23,7 +23,7 @@ export interface OutboxItem {
   kind: "create" | "delete";
   expenseId: string;
   /** Present for creates. */
-  payload?: CreateExpenseRequest;
+  payload?: CreateExpenseInput;
   /** pending = will be (re)tried; failed = permanent rejection, waiting for the user. */
   state: "pending" | "failed";
   /** A request for this item may have reached the server. */
@@ -69,7 +69,7 @@ export async function listOutbox(userId: string): Promise<OutboxItem[]> {
   return inTx([STORE_OUTBOX], "readonly", (tx) => allForUser(tx, userId));
 }
 
-export async function enqueueCreate(userId: string, payload: CreateExpenseRequest): Promise<OutboxItem> {
+export async function enqueueCreate(userId: string, payload: CreateExpenseInput): Promise<OutboxItem> {
   const item: Omit<OutboxItem, "seq"> = {
     userId,
     kind: "create",

@@ -16,6 +16,7 @@ const toExpense = (r: ExpenseRow): Expense => ({
   id: r.id,
   typeId: r.typeId,
   amountMinor: r.amountMinor,
+  direction: r.direction,
   occurredAt: r.occurredAt,
   localDate: r.localDate,
   note: r.note,
@@ -49,6 +50,7 @@ export function createExpenseRepository(db: Db, clock: Clock) {
     return (
       row.typeId === input.typeId &&
       row.amountMinor === input.amountMinor &&
+      row.direction === input.direction &&
       row.occurredAt === input.occurredAt &&
       row.note === normalizeNote(input.note)
     );
@@ -90,6 +92,7 @@ export function createExpenseRepository(db: Db, clock: Clock) {
               id: input.id,
               typeId: input.typeId,
               amountMinor: input.amountMinor,
+              direction: input.direction,
               occurredAt: input.occurredAt,
               localDate: localDateForInstant(input.occurredAt, timezoneOf(tx, userId)),
               note: normalizeNote(input.note),
@@ -130,6 +133,7 @@ export function createExpenseRepository(db: Db, clock: Clock) {
             ...existing,
             typeId: patch.typeId ?? existing.typeId,
             amountMinor: patch.amountMinor ?? existing.amountMinor,
+            direction: patch.direction ?? existing.direction,
             occurredAt,
             localDate:
               patch.occurredAt !== undefined ? localDateForInstant(occurredAt, timezoneOf(tx, userId)) : existing.localDate,
@@ -140,6 +144,7 @@ export function createExpenseRepository(db: Db, clock: Clock) {
             .set({
               typeId: next.typeId,
               amountMinor: next.amountMinor,
+              direction: next.direction,
               occurredAt: next.occurredAt,
               localDate: next.localDate,
               note: next.note,
@@ -162,11 +167,12 @@ export function createExpenseRepository(db: Db, clock: Clock) {
     /** Sorted occurredAt DESC, id DESC; keyset pagination, stable over ties. Malformed cursor -> 400. */
     listExpenses(
       userId: string,
-      q: Pick<ListExpensesQuery, "from" | "to" | "typeIds" | "categoryIds" | "cursor" | "limit">,
+      q: Pick<ListExpensesQuery, "from" | "to" | "direction" | "typeIds" | "categoryIds" | "cursor" | "limit">,
     ): { expenses: Expense[]; nextCursor: string | null } {
       const conds: (SQL | undefined)[] = [eq(expenses.userId, userId)];
       if (q.from) conds.push(sql`${expenses.localDate} >= ${q.from}`);
       if (q.to) conds.push(sql`${expenses.localDate} <= ${q.to}`);
+      if (q.direction) conds.push(eq(expenses.direction, q.direction));
 
       const byType = q.typeIds?.length ? inArray(expenses.typeId, q.typeIds) : undefined;
       const byCategory = q.categoryIds?.length

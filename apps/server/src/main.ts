@@ -10,7 +10,9 @@ async function main(): Promise<void> {
   const config = loadConfig();
   if (config.generatedSecrets.length) console.log(`Generated secret files in ${config.secretsDir}: ${config.generatedSecrets.join(", ")}`);
   const handle = openDatabase({ path: config.dbPath, key: config.dbKey });
-  runMigrations(handle.db);
+  const backup = resolveBackupConfig(process.env, config);
+  const migration = runMigrations(handle.db, { snapshot: { key: config.dbKey, dir: backup.dir, now: () => Date.now() } });
+  if (migration.snapshotPath) console.log(`Migrated the database; pre-migrate snapshot: ${migration.snapshotPath}`);
 
   const app = await buildApp({
     config,
@@ -18,7 +20,6 @@ async function main(): Promise<void> {
     authenticate: createAuthenticator({ config, db: handle.db, clock: systemClock }),
   });
 
-  const backup = resolveBackupConfig(process.env, config);
   const scheduler = backup.enabled
     ? startBackupScheduler({ sqlite: handle.sqlite, key: config.dbKey, dir: backup.dir, clock: systemClock, log: app.log })
     : null;

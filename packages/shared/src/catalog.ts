@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { HexColorSchema, IdSchema } from "./common.js";
 
-export const CategoryKindSchema = z.enum(["spending", "investment"]);
+export const CategoryKindSchema = z.enum(["spending", "investment", "income"]);
 export type CategoryKind = z.infer<typeof CategoryKindSchema>;
 
 const nameSchema = z.string().trim().min(1).max(40);

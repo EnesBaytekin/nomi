@@ -113,7 +113,7 @@ describe("flushing while the account switches", () => {
     const { client, calls } = setup((url) => {
       if (url === "/api/auth/refresh") return json(tokenResponse(switched ? 2 : 1, switched ? USER_B : USER));
       switched = true; // the first request completes, then another tab logs in as B
-      return json({ id: eid(), typeId: TYPE, amountMinor: 1, occurredAt: 1, localDate: "2026-01-01", note: null, createdAt: 1, updatedAt: 1 }, 201);
+      return json({ id: eid(), typeId: TYPE, amountMinor: 1, direction: "expense", occurredAt: 1, localDate: "2026-01-01", note: null, createdAt: 1, updatedAt: 1 }, 201);
     });
     await enqueueCreate(USER.id, { id: eid(), typeId: TYPE, amountMinor: 100, occurredAt: Date.now() });
     await enqueueCreate(USER.id, { id: eid(), typeId: TYPE, amountMinor: 200, occurredAt: Date.now() });

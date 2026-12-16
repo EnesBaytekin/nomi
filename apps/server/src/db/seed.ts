@@ -59,6 +59,12 @@ export const SEED_CATALOG: readonly SeedCategory[] = [
       { name: "Borsa", icon: "📈" },
     ],
   },
+  {
+    name: "Gelir",
+    color: "#22c55e",
+    kind: "income",
+    types: [{ name: "Ek gelir", icon: "💵" }],
+  },
 ];
 
 /**

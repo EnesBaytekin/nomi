@@ -22,6 +22,7 @@ interface Stored {
   typeId: string;
   amountMinor: number;
   occurredAt: number;
+  direction: "expense" | "income";
   localDate: string;
 }
 
@@ -42,8 +43,8 @@ function mockServer(opts: { offlineWrites?: boolean; typesDown?: boolean } = {})
     }
     if (state.offlineWrites && method !== "GET") return Promise.reject(new TypeError("offline"));
     if (url === "/api/expenses" && method === "POST") {
-      const b = body as Stored;
-      rows.set(b.id, { ...b, localDate: localDateForInstant(b.occurredAt, USER.timezone) });
+      const b = body as Omit<Stored, "localDate" | "direction"> & { direction?: "expense" | "income" };
+      rows.set(b.id, { ...b, direction: b.direction ?? "expense", localDate: localDateForInstant(b.occurredAt, USER.timezone) });
       return json({ ...rows.get(b.id), note: null, createdAt: 1, updatedAt: 1 }, 201);
     }
     if (url.startsWith("/api/expenses/") && method === "DELETE") {
