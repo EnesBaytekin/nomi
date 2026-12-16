@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test of a RELEASE, exactly as an end user would run it: only the three downloaded files are used.
 #   scripts/smoke-test.sh <dir containing docker-compose.yml, env.example and nomi-image-*.tar.gz>
-# Needs a running Docker daemon. Destroys the compose project's volumes at the end (use a throwaway directory).
+# Needs a running Docker daemon. Uses a throwaway compose project and removes only that project's volumes.
 set -euo pipefail
 
 dir=${1:?usage: smoke-test.sh <release-dir>}
@@ -12,6 +12,13 @@ work=$(mktemp -d)
 cp docker-compose.yml env.example "$work/"
 archive=$(ls nomi-image-*.tar.gz)
 cd "$work"
+# Never touch a real installation: own project name (so own volumes), and stop if a "nomi" container exists.
+export COMPOSE_PROJECT_NAME="nomi-smoke-$$"
+if docker container inspect nomi >/dev/null 2>&1; then
+  echo "A container named 'nomi' already exists on this machine; refusing to run the smoke test." >&2
+  rm -rf "$work"
+  exit 1
+fi
 
 cleanup() {
   status=$?
@@ -63,6 +70,25 @@ curl -fsSI "http://127.0.0.1:$port/" | grep -qi "^content-security-policy:.*fram
 docker compose exec -T app test ! -w /app || fail "root filesystem is writable"
 docker compose exec -T app nomi backup list >/dev/null || fail "nomi command is not usable"
 
+step "create a user, log in, add an expense"
+origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' .env)
+password="smoke-test-password-$$"
+printf '%s\n' "$password" | docker compose exec -T app nomi user create smoke
+login() {
+  curl -fsS -D headers.txt -H "Origin: $origin" -H 'Content-Type: application/json' \
+    -d "{\"username\":\"smoke\",\"password\":\"$password\"}" "http://127.0.0.1:$port/api/auth/login" |
+    sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p'
+}
+token=$(login)
+[ -n "$token" ] || fail "login returned no access token"
+grep -i '^set-cookie: __Secure-nomi_rt=' headers.txt | grep -i 'HttpOnly' | grep -qi 'Secure' || fail "refresh cookie missing or not hardened"
+types=$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/types")
+type_id=$(printf '%s' "$types" | sed -n 's/^{"types":\[{"id":"\([^"]*\)".*/\1/p')
+[ -n "$type_id" ] || fail "default expense types missing"
+curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+  -d "{\"id\":\"3f0c8a52-6d0e-4b7e-9d53-0a4f5f1c2b11\",\"typeId\":\"$type_id\",\"amountMinor\":12550,\"occurredAt\":$(date +%s)000}" \
+  "http://127.0.0.1:$port/api/expenses" || fail "could not add an expense"
+
 step "data survives a restart"
 db_exec 'db.exec("CREATE TABLE IF NOT EXISTS smoke_marker(v TEXT); INSERT INTO smoke_marker VALUES (\x27alive\x27)"); console.log("rows:", db.prepare("SELECT count(*) AS n FROM smoke_marker").get().n);'
 docker compose restart app
@@ -70,6 +96,8 @@ wait_health
 out=$(db_exec 'console.log("rows:", db.prepare("SELECT count(*) AS n FROM smoke_marker").get().n);')
 echo "$out"
 [ "$out" = "rows: 1" ] || fail "marker row did not survive the restart"
+token=$(login)
+curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/expenses" | grep -q '"amountMinor":12550' || fail "expense did not survive the restart"
 
 step "backup command writes an encrypted snapshot"
 docker compose exec -T app nomi backup
