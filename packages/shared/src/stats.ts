@@ -81,9 +81,15 @@ export const CompareItemSchema = z.object({
   name: z.string(),
   color: z.string().nullable(),
   currentMinor: NonNegativeMinorSchema,
-  /** vs. days 1..comparedDays of the previous month. */
+  /**
+   * vs. the previous month: days 1..comparedDays (clamped to its length) when `month` is the current month,
+   * the whole previous month when `month` is finished.
+   */
   vsPreviousMonth: ComparisonSchema,
-  /** vs. average (rounded half up to whole kuruş) of the previous 3 months over days 1..comparedDays, each clamped to its month length. */
+  /**
+   * vs. average (rounded half up to whole kuruş) over the eligible months among the previous 3 (see `averageMonths`).
+   * Day range per month as for vsPreviousMonth. Base is 0 when no month is eligible.
+   */
   vsAverage3Months: ComparisonSchema,
 });
 export type CompareItem = z.infer<typeof CompareItemSchema>;
@@ -93,6 +99,11 @@ export const CompareResponseSchema = z.object({
   previousMonth: MonthSchema,
   /** Days 1..comparedDays of `month` are counted: today's day-of-month for the current month, full length for past months. */
   comparedDays: z.number().int().min(1).max(31),
+  /**
+   * How many of the previous 3 months enter the average (0-3): only months not earlier than the month of the user's
+   * first expense (any kind, by local date). Months after that with no spending count as zero.
+   */
+  averageMonths: z.number().int().min(0).max(3),
   groupBy: CompareGroupBySchema,
   total: CompareItemSchema,
   /** Spending only, ranked by vsPreviousMonth.deltaMinor descending (biggest increase first). */
