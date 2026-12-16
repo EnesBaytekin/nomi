@@ -46,7 +46,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       options.logger === false
         ? false
         : { level: config.logLevel, redact: ["req.headers.authorization", "req.headers.cookie"] },
-    trustProxy: config.trustProxy,
+    // A hop COUNT, never `true`: `true` would believe the whole (client-spoofable) X-Forwarded-For chain.
+    trustProxy: trustFirstHops(config.trustedProxyHops),
     bodyLimit: 64 * 1024,
     genReqId: () => crypto.randomUUID(),
   });
@@ -99,4 +100,9 @@ function errorBody(
   requestId: string,
 ): ErrorResponse {
   return { error: { code, message, ...(details ? { details } : {}), requestId } };
+}
+
+/** hop 0 is the socket peer; trusting N hops believes the N addresses nearest to us and nothing further left. */
+function trustFirstHops(hops: number): false | ((address: string, hop: number) => boolean) {
+  return hops > 0 ? (_address, hop) => hop < hops : false;
 }

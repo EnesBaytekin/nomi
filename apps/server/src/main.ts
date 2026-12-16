@@ -1,4 +1,6 @@
 import { buildApp } from "./app.js";
+import { createAuthenticator } from "./auth/authenticator.js";
+import { systemClock } from "./clock.js";
 import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/connection.js";
 import { runMigrations } from "./db/migrate.js";
@@ -9,8 +11,11 @@ async function main(): Promise<void> {
   const handle = openDatabase({ path: config.dbPath, key: config.dbKey });
   runMigrations(handle.db);
 
-  // TODO(auth WP): pass the real `authenticate`. Until then every protected route answers 401.
-  const app = await buildApp({ config, db: handle.db });
+  const app = await buildApp({
+    config,
+    db: handle.db,
+    authenticate: createAuthenticator({ config, db: handle.db, clock: systemClock }),
+  });
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "shutting down");
